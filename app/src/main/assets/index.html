@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RetroPlayer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; padding: env(safe-area-inset-top) 16px 24px; background: #12141a; color: #e8eaf0; font: 16px system-ui, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 22px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { background: #2f6bff; color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font: inherit; min-height: 44px; display: inline-flex; align-items: center; }
+  .btn.alt { background: #2a2f3a; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li { display: flex; align-items: center; gap: 10px; background: #1c2029; border-radius: 12px; }
+  li button.play { flex: 1; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 14px; min-height: 56px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sys { font-size: 13px; color: #8d96a8; }
+  li button.del { background: none; border: 0; color: #8d96a8; font-size: 20px; width: 48px; min-height: 56px; }
+  #msg { min-height: 24px; color: #ffb454; margin: 8px 0; }
+  #empty { color: #8d96a8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RetroPlayer</h1>
+  <div class="btns">
+    <label class="btn">Add game<input id="add" type="file" multiple hidden></label>
+    <label class="btn alt" id="biosLabel">Neo Geo BIOS<input id="bios" type="file" hidden></label>
+  </div>
+</header>
+<div id="msg" role="status"></div>
+<ul id="list"></ul>
+<p id="empty" hidden>No games yet. Tap Add game and pick your own Game Boy, GBA or Neo Geo files.</p>
+<script src="app/detect.js"></script>
+<script src="app/db.js"></script>
+<script>
+const SYSTEMS = { gambatte: 'Game Boy / GBC', mgba: 'Game Boy Advance', fbneo: 'Neo Geo' };
+const $ = (id) => document.getElementById(id);
+const say = (t) => { $('msg').textContent = t; };
+
+async function render() {
+  const roms = (await DB.listRoms()).sort((a, b) => a.name.localeCompare(b.name));
+  const list = $('list');
+  list.replaceChildren();
+  for (const rom of roms) {
+    const li = document.createElement('li');
+    const play = document.createElement('button');
+    play.className = 'play';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = rom.name.replace(/\.[^.]+$/, '');
+    const sys = document.createElement('span');
+    sys.className = 'sys';
+    sys.textContent = SYSTEMS[rom.core];
+    play.append(name, sys);
+    play.onclick = async () => {
+      if (rom.core === 'fbneo' && !(await DB.getBios())) return say('Add the Neo Geo BIOS (neogeo.zip) first.');
+      location.href = 'player.html?id=' + rom.id;
+    };
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'Remove ' + rom.name);
+    del.onclick = async () => { await DB.delRom(rom.id); render(); };
+    li.append(play, del);
+    list.append(li);
+  }
+  $('empty').hidden = roms.length > 0;
+  $('biosLabel').firstChild.textContent = (await DB.getBios()) ? 'Neo Geo BIOS ✓' : 'Neo Geo BIOS';
+}
+
+$('add').onchange = async (e) => {
+  const skipped = [];
+  for (const file of e.target.files) {
+    const core = detectCore(file.name);
+    if (core) await DB.addRom({ name: file.name, core, blob: file });
+    else skipped.push(file.name);
+  }
+  e.target.value = '';
+  say(skipped.length ? 'Not supported: ' + skipped.join(', ') : '');
+  render();
+};
+
+$('bios').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!/\.zip$/i.test(file.name)) return say('The Neo Geo BIOS must be a .zip file (neogeo.zip).');
+  await DB.setBios(file);
+  say('');
+  render();
+};
+
+render();
+</script>
+</body>
+</html>

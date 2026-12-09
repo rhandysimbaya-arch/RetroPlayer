@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>RetroPlayer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #game { width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script src="app/db.js"></script>
+<script>
+(async () => {
+  const rom = await DB.getRom(Number(new URLSearchParams(location.search).get('id')));
+  if (!rom) return location.replace('index.html');
+
+  window.EJS_player = '#game';
+  window.EJS_pathtodata = 'emu/';
+  window.EJS_core = rom.core;
+  window.EJS_gameUrl = URL.createObjectURL(rom.blob);
+  window.EJS_gameName = rom.name; // keeps the file extension; FBNeo needs the set name (e.g. mslug.zip)
+  window.EJS_startOnLoaded = true;
+  window.EJS_threads = false; // threaded cores need cross-origin isolation, which a WebView does not provide
+
+  if (rom.core === 'fbneo') {
+    const bios = await DB.getBios();
+    if (!bios) return location.replace('index.html');
+    window.EJS_biosUrl = URL.createObjectURL(bios);
+    window.EJS_dontExtractBIOS = true; // FBNeo wants neogeo.zip kept as a zip next to the game
+  }
+
+  const s = document.createElement('script');
+  s.src = 'emu/loader.js';
+  document.body.append(s);
+})();
+</script>
+</body>
+</html>
