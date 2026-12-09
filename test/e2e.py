@@ -61,7 +61,12 @@ def main():
         page.wait_for_selector('li')
         page.click('li .del')
         page.wait_for_selector('#empty:not([hidden])')
+        notes = os.path.join(tmp, 'notes.txt')
+        open(notes, 'w').write('not a game')
+        page.set_input_files('#add', notes)  # a failure must be visible, never silent
+        page.wait_for_selector('#msg:text("unsupported")')
         page.set_input_files('#add', gb)
+        page.wait_for_selector('#msg:text("Added 1 game")')
         page.wait_for_selector('li .sys:text("Game Boy / GBC")')
         print('ok  library add/remove + detection')
 

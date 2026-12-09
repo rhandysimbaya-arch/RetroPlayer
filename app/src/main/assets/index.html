@@ -72,15 +72,26 @@ async function render() {
   $('biosLabel').firstChild.textContent = (await DB.getBios()) ? 'Neo Geo BIOS ✓' : 'Neo Geo BIOS';
 }
 
+// Read the picked file into memory first: a file the phone cannot read fails here, with a message, not later.
+const readFile = async (file) => new Blob([await file.arrayBuffer()]);
+
 $('add').onchange = async (e) => {
-  const skipped = [];
-  for (const file of e.target.files) {
-    const core = detectCore(file.name);
-    if (core) await DB.addRom({ name: file.name, core, blob: file });
-    else skipped.push(file.name);
-  }
+  const files = [...e.target.files];
   e.target.value = '';
-  say(skipped.length ? 'Not supported: ' + skipped.join(', ') : '');
+  const failed = [];
+  let added = 0;
+  for (const file of files) {
+    const core = detectCore(file.name);
+    if (!core) { failed.push(file.name + ' (unsupported file type)'); continue; }
+    say('Adding ' + file.name + '…');
+    try {
+      await DB.addRom({ name: file.name, core, blob: await readFile(file) });
+      added++;
+    } catch (err) {
+      failed.push(file.name + ' (' + err.message + ')');
+    }
+  }
+  say(failed.length ? 'Could not add: ' + failed.join(', ') : added ? 'Added ' + added + ' game(s).' : '');
   render();
 };
 
@@ -89,10 +100,16 @@ $('bios').onchange = async (e) => {
   e.target.value = '';
   if (!file) return;
   if (!/\.zip$/i.test(file.name)) return say('The Neo Geo BIOS must be a .zip file (neogeo.zip).');
-  await DB.setBios(file);
-  say('');
+  try {
+    await DB.setBios(await readFile(file));
+    say('Neo Geo BIOS saved.');
+  } catch (err) {
+    say('Could not save the BIOS (' + err.message + ')');
+  }
   render();
 };
+
+addEventListener('unhandledrejection', (e) => say('Error: ' + (e.reason && e.reason.message || e.reason)));
 
 render();
 </script>
