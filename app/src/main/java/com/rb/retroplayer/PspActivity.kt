@@ -95,7 +95,11 @@ class PspActivity : ComponentActivity() {
                 val path = linkGame(uri, name)
                 runOnUiThread { start(path, system, saves) }
             } catch (e: Exception) {
-                runOnUiThread { fail("Could not open the game: ${e.message}") }
+                val gone = e is java.io.FileNotFoundException || e.message?.contains("Missing file") == true
+                runOnUiThread {
+                    fail(if (gone) "The game file was not found. It was moved or deleted since the last scan. Go back and tap Scan ROMS folder."
+                         else "Could not open the game: ${e.message}")
+                }
             }
         }.start()
     }
@@ -145,6 +149,24 @@ class PspActivity : ComponentActivity() {
             view.getGLRetroErrors().collect { code -> fail("The PSP emulator reported error $code.") }
         }
 
+        // Small status line on top of everything, so a black screen can be told apart: still loading or not drawing.
+        val diag = TextView(this).apply {
+            setTextColor(Color.WHITE); setBackgroundColor(0x88000000.toInt()); textSize = 11f; setPadding(12, 4, 12, 4)
+            text = "PSP: starting…"
+        }
+        val started = System.currentTimeMillis()
+        var frames = 0
+        lifecycleScope.launch {
+            view.getGLRetroEvents().collect { event ->
+                if (event is GLRetroView.GLRetroEvents.SurfaceCreated) diag.text = "PSP: core loaded, waiting for the first frame…"
+                else if (event is GLRetroView.GLRetroEvents.FrameRendered) {
+                    frames++
+                    if (frames % 30 == 0) diag.text = "PSP: running, $frames frames, ${(System.currentTimeMillis() - started) / 1000}s"
+                    if (frames == 600) diag.visibility = android.view.View.GONE // 10 s of frames: it works, get out of the way
+                }
+            }
+        }
+
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         val overlay = WebView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -161,6 +183,7 @@ class PspActivity : ComponentActivity() {
         }
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         overlay.loadUrl("https://appassets.androidplatform.net/assets/psp.html")
+        root.addView(diag, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
     }
 
     private fun fail(message: String) {

@@ -142,6 +142,14 @@ window.onRomScan = async (json) => {
   };
   const bios = files.find(isBios);
   if (bios && !(await DB.getBios())) { try { await DB.setBios(await get(bios)); } catch (e) {} }
+  // PSP games are kept by location, so one whose file is gone from the scanned folder would only fail later: drop it now.
+  const prefix = (u) => u.split('/document/')[0];
+  const live = new Set(files.map((f) => f.uri));
+  const trees = new Set(files.map((f) => prefix(f.uri)));
+  let removed = 0;
+  for (const r of await DB.listRoms()) {
+    if (r.core === 'ppsspp' && r.uri && trees.has(prefix(r.uri)) && !live.has(r.uri)) { await DB.delRom(r.id); removed++; }
+  }
   let added = 0, dup = 0;
   const failed = [];
   for (const [i, f] of games.entries()) {
@@ -165,7 +173,7 @@ window.onRomScan = async (json) => {
     }
   }
   say(!games.length ? 'No games found in that folder.'
-    : 'Imported ' + added + ' new game(s)' + (dup ? ', ' + dup + ' already in your library' : '') + (failed.length ? '. Could not add: ' + failed.join(', ') : '.'));
+    : 'Imported ' + added + ' new game(s)' + (dup ? ', ' + dup + ' already in your library' : '') + (removed ? ', removed ' + removed + ' missing' : '') + (failed.length ? '. Could not add: ' + failed.join(', ') : '.'));
   render();
 };
 

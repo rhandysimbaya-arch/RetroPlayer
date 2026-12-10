@@ -315,24 +315,25 @@ def main():
         # 10. Scan the ROMS folder (the Android side is faked: a file list and the file bytes).
         gba_bytes = open(gba, 'rb').read()
         listing = [
-            {'name': 'Fresh Game (Europe).gba', 'size': len(gba_bytes), 'uri': 'content://fake/fresh'},
-            {'name': 'Pocket Boy (USA).gb', 'size': 0x8000, 'uri': 'content://fake/dup'},  # already in the library
-            {'name': 'Gone.gba', 'size': 5, 'uri': 'content://fake/missing'},  # the phone cannot read it
-            {'name': 'Native Fight (USA).iso', 'size': 24 * 2048, 'uri': 'content://fake/psp'},  # a PSP disc: kept by location
-            {'name': 'readme.txt', 'size': 3, 'uri': 'content://fake/txt'},  # not a game
+            {'name': 'Fresh Game (Europe).gba', 'size': len(gba_bytes), 'uri': 'content://fake/tree/document/fresh'},
+            {'name': 'Pocket Boy (USA).gb', 'size': 0x8000, 'uri': 'content://fake/tree/document/dup'},  # already in the library
+            {'name': 'Gone.gba', 'size': 5, 'uri': 'content://fake/tree/document/missing'},  # the phone cannot read it
+            {'name': 'Native Fight (USA).iso', 'size': 24 * 2048, 'uri': 'content://fake/tree/document/psp'},  # a PSP disc: kept by location
+            {'name': 'readme.txt', 'size': 3, 'uri': 'content://fake/tree/document/txt'},  # not a game
         ]
         page.route('**/rom?u=*', lambda route: route.fulfill(body=gba_bytes) if 'fresh' in route.request.url else route.fulfill(body=open(psp, 'rb').read()) if 'psp' in route.request.url else route.fulfill(status=404, body=''))
         page.add_init_script("window.Android = { hasFolder: () => true, changeFolder() {}, playPsp(uri, name) { window.__psp = [uri, name]; }, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
         page.goto(base + '/index.html')
+        page.evaluate("DB.addRom({ name: 'Gone PSP.iso', core: 'ppsspp', sniffed: true, uri: 'content://fake/tree/document/gone', size: 9, blob: new Blob([]) })")  # its file left the folder
         page.click('#scan')
         page.wait_for_selector('#msg:text("Imported 2 new game")')
         msg = page.inner_text('#msg')
-        assert '1 already in your library' in msg and 'Gone.gba (could not read the file)' in msg and 'readme' not in msg, msg
+        assert 'removed 1 missing' in msg and '1 already in your library' in msg and 'Gone.gba (could not read the file)' in msg and 'readme' not in msg, msg
         page.goto(base + '/games.html?core=mgba')
         page.wait_for_selector('.item:has-text("Fresh Game")')
         page.goto(base + '/games.html?core=ppsspp')
         page.click('.item:has-text("Native Fight") .play')
-        assert page.evaluate('window.__psp') == ['content://fake/psp', 'Native Fight (USA).iso'], page.evaluate('window.__psp')
+        assert page.evaluate('window.__psp') == ['content://fake/tree/document/psp', 'Native Fight (USA).iso'], page.evaluate('window.__psp')
         # the old PSP entry without a location is replaced by the scanned one, not left as a duplicate
         assert page.eval_on_selector_all('.item .title', 'els => els.length') == 2
         print('ok  scan ROMS folder: imports new, keeps PSP discs by location and hands them to the native player')
