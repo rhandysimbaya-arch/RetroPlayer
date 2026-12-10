@@ -2,7 +2,7 @@
 
 Android app that plays Game Boy / Game Boy Color / Game Boy Advance (Pokemon) and Neo Geo (Metal Slug) games from your own files.
 
-The app is a WebView around [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPL-3.0, see `LICENSE-EmulatorJS`) with the Gambatte, mGBA and FBNeo cores bundled, so it works offline.
+The app is a WebView around [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) (GPL-3.0, see `LICENSE-EmulatorJS`) with the Gambatte (Game Boy), mGBA (GBA), Snes9x (SNES), FCEUmm (NES), Genesis Plus GX (Genesis, Master System, Game Gear), PCSX ReARMed (PlayStation) and FBNeo (Neo Geo) cores bundled, so it works offline.
 
 ## Using it
 1. Install the APK from the latest GitHub Actions run (artifact `RetroPlayer-apk`). Later builds install over the old one.
@@ -22,3 +22,5 @@ No games or BIOS files are included. Use files you own. Neo Geo game sets must m
 ## Notes
 - `emu/src/emulator.js` has one small patch (marked `RetroPlayer patch`) so a BIOS picked in the app is written as `neogeo.zip`.
 - Updates install over the old version only if the signing key stays the same: keep `app/release.keystore`.
+
+PlayStation games (for example Tekken 1 to 3) must be one disc file: .chd, .pbp or .iso. Convert .bin/.cue pairs to .chd first. PS2, PSP and newer consoles are not supported.

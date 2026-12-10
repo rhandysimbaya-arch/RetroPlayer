@@ -40,6 +40,16 @@ def make_gba_rom(path):
     open(path, 'wb').write(rom)
 
 
+def make_nes_rom(path):
+    rom = bytearray(16 + 0x4000)
+    rom[0:4] = b'NES\x1a'
+    rom[4] = 1  # one 16 KB program bank, no character bank
+    prg = 16
+    rom[prg:prg + 3] = b'\x4c\x00\x80'  # jmp $8000 (spin forever)
+    rom[prg + 0x3FFA:prg + 0x4000] = b'\x00\x80\x00\x80\x00\x80'  # nmi, reset, irq vectors
+    open(path, 'wb').write(rom)
+
+
 def serve():
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ASSETS)
     handler.log_message = lambda *a, **k: None
@@ -75,6 +85,11 @@ def main():
     gb, gba = os.path.join(tmp, 'Pocket Boy (USA).gb'), os.path.join(tmp, 'Pocket Advance (USA, Australia).gba')
     make_gb_rom(gb)
     make_gba_rom(gba)
+    nes = os.path.join(tmp, 'Pocket Plumber (USA).nes')
+    make_nes_rom(nes)
+    extra = {n: os.path.join(tmp, n) for n in ('a.sfc', 'a.md', 'a.chd')}
+    for path in extra.values():
+        open(path, 'wb').write(b'\0' * 64)
     notes = os.path.join(tmp, 'notes.txt')
     open(notes, 'w').write('not a game')
     fake_set, fake_bios = os.path.join(tmp, 'mslug.zip'), os.path.join(tmp, 'neogeo.zip')
@@ -238,6 +253,19 @@ def main():
         assert page.evaluate("localStorage.getItem('rp.controls.v1.gba')") is None
         page.wait_for_selector('.rp-stick:not(.cross)')
         print('ok  reset restores defaults')
+
+        # 8b. More systems: they get their own tiles, and the NES core really boots with its own controls.
+        page.goto(base + '/index.html')
+        page.set_input_files('#add', [nes, *extra.values()])
+        page.wait_for_selector('#msg:text("Added 4 game")')
+        names = page.eval_on_selector_all('.sys b', 'els => els.map(e => e.textContent)')
+        assert names == ['Game Boy Advance', 'Game Boy / Color', 'Super Nintendo', 'Nintendo (NES)',
+                         'Sega Genesis / Master System', 'PlayStation', 'Neo Geo'], names
+        page.goto(base + '/games.html?core=fceumm')
+        page.click('.item:has-text("Pocket Plumber") .play')
+        wait_started(page)
+        assert box(page, '.rp-btn[data-id=a]') and box(page, '.rp-btn[data-id=b]') and not box(page, '.rp-btn[data-id=l]')
+        print('ok  more systems listed; NES core boots with A/B controls')
 
         # 9. Neo Geo: blocked until a BIOS exists; then the BIOS is placed next to the game.
         page.goto(base + '/games.html?core=fbneo')

@@ -7,13 +7,14 @@ const memoryStorage = () => {
 };
 
 // Cores map to systems; unknown cores are not playable.
-assert.deepStrictEqual(['gambatte', 'mgba', 'fbneo'].map(L.systemOf), ['gb', 'gba', 'neogeo']);
+assert.deepStrictEqual(['gambatte', 'mgba', 'fbneo', 'snes9x', 'fceumm', 'genesis_plus_gx', 'pcsx_rearmed'].map(L.systemOf),
+  ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx']);
 assert.strictEqual(L.systemOf('nope'), null);
 
 const idsOf = (system) => L.controlDefs(system).map((c) => c.id);
 const valueOf = (system, id) => L.controlDefs(system).find((c) => c.id === id).value;
 
-for (const system of ['gb', 'gba', 'neogeo']) {
+for (const system of ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx']) {
   const layout = L.defaultLayout(system);
   assert.strictEqual(layout.stickKind, 'joystick', system);
   const ids = idsOf(system);
@@ -60,3 +61,13 @@ assert.deepStrictEqual(fixed.controls.a, { x: L.defaultLayout('gb').controls.a.x
 assert.strictEqual(fixed.controls.zzz, undefined);
 
 console.log('layouts: all checks passed');
+
+// PlayStation: Cross/Circle/Square/Triangle and L1/R1/L2/R2 on the RetroPad ids EmulatorJS expects.
+assert.deepStrictEqual(['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2', 'r2'].map((id) => valueOf('psx', id)), [0, 8, 1, 9, 10, 11, 12, 13]);
+assert.deepStrictEqual(['a', 'b', 'x', 'y', 'l', 'r'].map((id) => valueOf('snes', id)), [8, 0, 9, 1, 10, 11]);
+for (const system of ['snes', 'psx']) { // four face buttons must not overlap at the default size
+  const { controls } = L.defaultLayout(system);
+  const faces = L.controlDefs(system).filter((c) => c.shape === 'round').map((c) => controls[c.id]);
+  for (const a of faces) for (const b of faces) if (a !== b) assert.ok(Math.hypot((a.x - b.x) * 860, (a.y - b.y) * 396) >= (a.size + b.size) / 2, system + ' buttons overlap');
+}
+console.log('layouts: more systems passed');

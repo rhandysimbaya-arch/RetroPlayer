@@ -5,7 +5,7 @@
 const MIN_SIZE = 40;
 const MAX_SIZE = 240;
 
-const SYSTEM_OF_CORE = { gambatte: 'gb', mgba: 'gba', fbneo: 'neogeo' };
+const SYSTEM_OF_CORE = { gambatte: 'gb', mgba: 'gba', fbneo: 'neogeo', snes9x: 'snes', fceumm: 'nes', genesis_plus_gx: 'genesis', pcsx_rearmed: 'psx' };
 
 // value = RetroPad input id: B=0, Y=1, select=2, start=3, A=8, X=9, L=10, R=11, fast=27, slow=29.
 const face = (id, label, value) => ({ id, label, value, shape: 'round' });
@@ -17,6 +17,12 @@ const DEFS = {
   gba: [face('a', 'A', 8), face('b', 'B', 0), pill('l', 'L', 10), pill('r', 'R', 11), ...menu],
   // Neo Geo A, B, C, D are RetroPad B, A, Y, X.
   neogeo: [face('a', 'A', 0), face('b', 'B', 8), face('c', 'C', 1), face('d', 'D', 9), ...menu],
+  nes: [face('a', 'A', 8), face('b', 'B', 0), ...menu],
+  snes: [face('a', 'A', 8), face('b', 'B', 0), face('x', 'X', 9), face('y', 'Y', 1), pill('l', 'L', 10), pill('r', 'R', 11), ...menu],
+  // Genesis A, B, C are RetroPad Y, B, A.
+  genesis: [face('a', 'A', 1), face('b', 'B', 0), face('c', 'C', 8), ...menu],
+  psx: [face('cross', '✕', 0), face('circle', '○', 8), face('square', '□', 1), face('triangle', '△', 9),
+        pill('l1', 'L1', 10), pill('r1', 'R1', 11), pill('l2', 'L2', 12), pill('r2', 'R2', 13), ...menu],
 };
 
 const at = (x, y, size) => ({ x, y, size });
@@ -29,6 +35,12 @@ const DEFAULTS = {
   gba: { ...GB_POS, l: at(0.07, 0.12, 64), r: at(0.93, 0.12, 64) },
   neogeo: { c: at(0.75, 0.58, 60), d: at(0.88, 0.5, 60), a: at(0.75, 0.8, 60), b: at(0.88, 0.72, 60), ...MENU_POS },
 };
+// Four face buttons in a diamond: top, left, right, bottom.
+const diamond = (top, left, right, bottom) => ({ [top]: at(0.84, 0.5, 56), [left]: at(0.76, 0.66, 56), [right]: at(0.92, 0.66, 56), [bottom]: at(0.84, 0.82, 56) });
+DEFAULTS.nes = { ...GB_POS };
+DEFAULTS.genesis = { a: at(0.72, 0.74, 62), b: at(0.82, 0.62, 62), c: at(0.92, 0.5, 62), ...MENU_POS };
+DEFAULTS.snes = { ...diamond('x', 'y', 'a', 'b'), l: at(0.07, 0.12, 64), r: at(0.93, 0.12, 64), ...MENU_POS };
+DEFAULTS.psx = { ...diamond('triangle', 'square', 'circle', 'cross'), l1: at(0.07, 0.12, 64), r1: at(0.93, 0.12, 64), l2: at(0.07, 0.27, 64), r2: at(0.93, 0.27, 64), ...MENU_POS };
 const STICK = at(0.13, 0.7, 150);
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));

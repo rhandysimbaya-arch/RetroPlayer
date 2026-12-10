@@ -26,3 +26,16 @@ assert.deepStrictEqual(prettyName('Game (Rev 1) (Europe).GBC'), { title: 'Game',
 assert.deepStrictEqual(prettyName('mslug.zip'), { title: 'mslug', tags: '' });
 assert.deepStrictEqual(prettyName('(USA).gba'), { title: '(USA)', tags: '' }); // never an empty title
 console.log('prettyName: 5 cases passed');
+
+// More systems.
+const more = { 'Super Mario World.sfc': 'snes9x', 'x.SMC': 'snes9x', 'Mario.nes': 'fceumm', 'Sonic.md': 'genesis_plus_gx',
+  'a.gen': 'genesis_plus_gx', 'a.smd': 'genesis_plus_gx', 'a.sms': 'genesis_plus_gx', 'a.gg': 'genesis_plus_gx',
+  'Tekken 3.chd': 'pcsx_rearmed', 'Tekken 3.pbp': 'pcsx_rearmed', 'Tekken 3.iso': 'pcsx_rearmed' };
+for (const [name, core] of Object.entries(more)) assert.strictEqual(detectCore(name), core, name);
+// Every core a file can map to ships in the app, for both the normal and the legacy build.
+const fs = require('fs'), path = require('path');
+const dir = path.join(__dirname, '../app/src/main/assets/emu/cores');
+for (const core of new Set(Object.values(more).concat(['gambatte', 'mgba', 'fbneo']))) {
+  for (const suffix of ['-wasm.data', '-legacy-wasm.data']) assert.ok(fs.existsSync(path.join(dir, core + suffix)), core + suffix + ' missing');
+}
+console.log('more systems: passed');
