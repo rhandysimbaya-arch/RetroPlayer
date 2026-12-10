@@ -51,7 +51,7 @@ async function render() {
     play.className = 'play';
     const name = document.createElement('span');
     name.className = 'name';
-    name.textContent = rom.name.replace(/\.[^.]+$/, '');
+    name.textContent = rom.name; // full name: FBNeo identifies Neo Geo sets by the exact zip name
     const sys = document.createElement('span');
     sys.className = 'sys';
     sys.textContent = SYSTEMS[rom.core];
