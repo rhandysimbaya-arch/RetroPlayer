@@ -4,39 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>RetroPlayer</title>
+<link rel="stylesheet" href="app/common.css">
 <style>
-  :root { color-scheme: dark; --tile-h: clamp(120px, 34vh, 210px); }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; background: #12141a; color: #e8eaf0; font: 16px system-ui, sans-serif; padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
-
-  /* The header stays put; only the rows below it scroll, so the page always fits the screen. */
-  header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0 6px; }
-  h1 { margin: 0; font-size: 20px; }
-  .btns { display: flex; gap: 8px; }
-  .btn { background: #2f6bff; color: #fff; border: 0; border-radius: 10px; padding: 0 14px; font: inherit; min-height: 42px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
-  .btn.alt { background: #2a2f3a; }
-  #msg { flex: none; min-height: 0; color: #ffb454; font-size: 14px; }
-  #msg:not(:empty) { padding: 2px 0 6px; }
-  #rows { flex: 1; overflow-y: auto; padding-bottom: 16px; }
-  #empty { color: #8d96a8; }
-
-  section { margin-bottom: 6px; }
-  h2 { font-size: 16px; margin: 6px 0 6px; display: flex; align-items: baseline; gap: 8px; }
-  h2 small { color: #8d96a8; font-weight: 400; }
-  .row { list-style: none; margin: 0; padding: 2px 2px 10px; display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
-  .row::-webkit-scrollbar { display: none; }
-
-  .tile { position: relative; flex: none; height: var(--tile-h); width: calc(var(--tile-h) * .75); border-radius: 12px; overflow: hidden; scroll-snap-align: start;
-          background: linear-gradient(160deg, var(--a), var(--b)); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); }
-  .play { position: absolute; inset: 0; width: 100%; background: none; border: 0; color: #fff; font: inherit; text-align: left; padding: 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
-  .play:active { background: rgba(255, 255, 255, .12); }
-  .mark { position: absolute; top: 10px; left: 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; background: rgba(0, 0, 0, .35); padding: 2px 7px; border-radius: 6px; }
-  .title { font-weight: 700; font-size: 15px; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; word-break: break-word; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
-  .tags { font-size: 11px; opacity: .8; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .del { position: absolute; top: 2px; right: 2px; width: 40px; height: 40px; background: none; border: 0; color: rgba(255, 255, 255, .8); font-size: 16px; }
-
-  @media (max-height: 520px) { h1 { font-size: 18px; } .btn { min-height: 38px; } header { padding: 6px 0 4px; } }
+  /* One tile per system; the grid wraps instead of scrolling sideways. */
+  #systems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
+  .sys { position: relative; border: 0; border-radius: 14px; color: #fff; font: inherit; text-align: left; padding: 12px; min-height: clamp(110px, 30vh, 190px);
+         background: linear-gradient(160deg, var(--a), var(--b)); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; }
+  .sys:active { filter: brightness(1.2); }
+  .sys .mark { position: absolute; top: 10px; left: 12px; font-size: 12px; font-weight: 700; letter-spacing: .08em; background: rgba(0, 0, 0, .35); padding: 2px 8px; border-radius: 6px; }
+  .sys b { font-size: 18px; }
+  .sys span { font-size: 13px; opacity: .85; }
 </style>
 </head>
 <body>
@@ -49,74 +26,36 @@
   </div>
 </header>
 <div id="msg" role="status"></div>
-<main id="rows"></main>
-<p id="empty" hidden>No games yet. Tap Add game and pick your own Game Boy, GBA or Neo Geo files.</p>
+<main><div id="systems"></div>
+<p id="empty" hidden>No games yet. Tap Add game and pick your own Game Boy, GBA or Neo Geo files.</p></main>
 <script src="app/detect.js"></script>
+<script src="app/systems.js"></script>
 <script src="app/db.js"></script>
 <script>
-// One row per system, in this order. Add a system here when a new core is supported.
-const SYSTEMS = [
-  { core: 'mgba', name: 'Game Boy Advance', mark: 'GBA', a: '#5b4ee0', b: '#1b1850' },
-  { core: 'gambatte', name: 'Game Boy / Color', mark: 'GB', a: '#6aa84f', b: '#17331a' },
-  { core: 'fbneo', name: 'Neo Geo', mark: 'NEO GEO', a: '#d9473d', b: '#3a1212' },
-];
 const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
 
-function tile(rom, system) {
-  const { title, tags } = prettyName(rom.name);
-  const li = document.createElement('li');
-  li.className = 'tile';
-  li.style.setProperty('--a', system.a);
-  li.style.setProperty('--b', system.b);
-
-  const play = document.createElement('button');
-  play.className = 'play';
-  play.setAttribute('aria-label', 'Play ' + title);
-  const mark = document.createElement('span');
-  mark.className = 'mark';
-  mark.textContent = system.mark;
-  const name = document.createElement('span');
-  name.className = 'title';
-  name.textContent = title;
-  const sub = document.createElement('span');
-  sub.className = 'tags';
-  // Neo Geo sets are identified by their exact zip name, so show it.
-  sub.textContent = rom.core === 'fbneo' ? rom.name : tags;
-  play.append(mark, name, sub);
-  play.onclick = async () => {
-    if (rom.core === 'fbneo' && !(await DB.getBios())) return say('Add the Neo Geo BIOS (neogeo.zip) first.');
-    location.href = 'player.html?id=' + rom.id;
-  };
-
-  const del = document.createElement('button');
-  del.className = 'del';
-  del.textContent = '✕';
-  del.setAttribute('aria-label', 'Remove ' + rom.name);
-  del.onclick = async () => { await DB.delRom(rom.id); render(); };
-
-  li.append(play, del);
-  return li;
-}
-
 async function render() {
-  const roms = (await DB.listRoms()).sort((a, b) => a.name.localeCompare(b.name));
-  const rows = $('rows');
-  rows.replaceChildren();
+  const roms = await DB.listRoms();
+  const box = $('systems');
+  box.replaceChildren();
   for (const system of SYSTEMS) {
-    const games = roms.filter((r) => r.core === system.core);
-    if (!games.length) continue;
-    const section = document.createElement('section');
-    const h = document.createElement('h2');
-    h.textContent = system.name + ' ';
-    const count = document.createElement('small');
-    count.textContent = games.length;
-    h.append(count);
-    const row = document.createElement('ul');
-    row.className = 'row';
-    row.append(...games.map((g) => tile(g, system)));
-    section.append(h, row);
-    rows.append(section);
+    const n = roms.filter((r) => r.core === system.core).length;
+    if (!n) continue;
+    const tile = document.createElement('button');
+    tile.className = 'sys';
+    tile.style.setProperty('--a', system.a);
+    tile.style.setProperty('--b', system.b);
+    const mark = document.createElement('span');
+    mark.className = 'mark';
+    mark.textContent = system.mark;
+    const name = document.createElement('b');
+    name.textContent = system.name;
+    const count = document.createElement('span');
+    count.textContent = n + (n === 1 ? ' game' : ' games');
+    tile.append(mark, name, count);
+    tile.onclick = () => { location.href = 'games.html?core=' + system.core; };
+    box.append(tile);
   }
   $('empty').hidden = roms.length > 0;
   $('biosLabel').firstChild.textContent = (await DB.getBios()) ? 'Neo Geo BIOS ✓' : 'Neo Geo BIOS';

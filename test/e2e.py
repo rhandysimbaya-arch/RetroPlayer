@@ -98,36 +98,65 @@ def main():
         def touch(kind, x, y):
             cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [] if kind == 'touchEnd' else [{'x': x, 'y': y, 'id': 1}]})
 
-        # 1. Library: empty state, visible failures, adding games.
+        # 1. Home page: empty state, visible failures, adding games, one tile per system.
         page.goto(base + '/index.html')
         page.wait_for_selector('#empty:not([hidden])')
         page.set_input_files('#add', fake_bios)  # a .zip is accepted as a Neo Geo set
-        page.wait_for_selector('.tile')
-        page.click('.tile .del')
+        page.wait_for_selector('.sys:has-text("Neo Geo")')
+        page.click('.sys')
+        page.wait_for_url('**/games.html?core=fbneo')
+        page.click('.item .del')
+        page.wait_for_url('**/index.html')  # removing the last game goes home
         page.wait_for_selector('#empty:not([hidden])')
         page.set_input_files('#add', notes)
         page.wait_for_selector('#msg:text("unsupported")')
         page.set_input_files('#add', [gb, gba, fake_set])
         page.wait_for_selector('#msg:text("Added 3 game")')
-        print('ok  library add/remove, unsupported files reported')
+        print('ok  home: add/remove, unsupported files reported')
 
-        # 2. Netflix-style rows by system, in order, and the page fits the screen.
-        heads = page.eval_on_selector_all('section h2', 'els => els.map(e => e.firstChild.textContent.trim())')
-        assert heads == ['Game Boy Advance', 'Game Boy / Color', 'Neo Geo'], heads
-        titles = page.eval_on_selector_all('.tile .title', 'els => els.map(e => e.textContent)')
-        assert titles == ['Pocket Advance', 'Pocket Boy', 'mslug'], titles
-        fit = page.evaluate('({sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, vw: innerWidth, vh: innerHeight})')
-        assert fit['sw'] <= fit['vw'] and fit['sh'] <= fit['vh'], fit  # no page-level scrolling
-        tile = box(page, '.tile')
-        assert tile['h'] <= VIEW['height'] * 0.4 and tile['bottom'] < VIEW['height'], tile
-        page.screenshot(path=os.path.join(tmp, 'library.png'))
-        print('ok  library rows by system, fits the landscape screen')
+        # 2. Systems home and games page fit the screen, in landscape and portrait, with no sideways scroll.
+        names = page.eval_on_selector_all('.sys b', 'els => els.map(e => e.textContent)')
+        assert names == ['Game Boy Advance', 'Game Boy / Color', 'Neo Geo'], names
+
+        def assert_fits(label):
+            fit = page.evaluate('({sw: document.documentElement.scrollWidth, vw: innerWidth, bw: document.body.scrollWidth})')
+            assert fit['sw'] <= fit['vw'] and fit['bw'] <= fit['vw'], (label, fit)
+
+        for size in (VIEW, {'width': 412, 'height': 915}):
+            page.set_viewport_size(size)
+            page.goto(base + '/index.html')
+            page.wait_for_selector('.sys')
+            assert_fits('home ' + str(size))
+            hdr = box(page, 'header')
+            assert hdr['bottom'] < size['height'] * 0.4, hdr
+            page.goto(base + '/games.html?core=mgba')
+            page.wait_for_selector('.item')
+            assert_fits('games ' + str(size))
+        page.set_viewport_size(VIEW)
+        page.goto(base + '/index.html')
+        page.screenshot(path=os.path.join(tmp, 'home.png'))
+        page.click('.sys:has-text("Game Boy Advance")')
+        page.wait_for_selector('.item')
+        titles = page.eval_on_selector_all('.item .title', 'els => els.map(e => e.textContent)')
+        assert titles == ['Pocket Advance'], titles
+        page.screenshot(path=os.path.join(tmp, 'games_tiles.png'))
+        page.click('#vList')
+        page.wait_for_selector('#games.list')
+        assert page.evaluate("localStorage.getItem('rp.view')") == 'list'
+        page.reload()
+        page.wait_for_selector('#games.list .item')  # the choice is remembered
+        page.screenshot(path=os.path.join(tmp, 'games_list.png'))
+        page.click('#vTiles')
+        print('ok  systems home + games page (tiles/list), fit landscape and portrait')
 
         # 3. Game Boy: our controls replace EmulatorJS's; sizes; presses reach the core.
-        page.click('.tile:has-text("Pocket Boy") .play')
+        page.goto(base + '/games.html?core=gambatte')
+        page.click('.item:has-text("Pocket Boy") .play')
         page.wait_for_url('**/player.html?id=*')
         wait_started(page)
         assert page.evaluate("getComputedStyle(EJS_emulator.virtualGamepad).display") == 'none'
+        assert page.evaluate("EJS_emulator.getSettingValue('save-state-location')") == 'browser'
+        assert page.evaluate("EJS_emulator.getSettingValue('save-save-interval')") == '30'
         stick, a = box(page, '.rp-stick'), box(page, '.rp-btn[data-id=a]')
         assert stick['w'] >= 140 and a['w'] <= 72, (stick, a)  # big joystick, modest buttons
         page.screenshot(path=os.path.join(tmp, 'gb.png'))
@@ -157,9 +186,18 @@ def main():
 
         # 5. Exit goes back to the library instead of freezing.
         page.evaluate("EJS_emulator.callEvent('exit')")
-        page.wait_for_url('**/index.html')
-        page.wait_for_selector('.tile')
-        print('ok  exit returns to the library')
+        page.wait_for_url('**/games.html?core=gambatte')
+        page.wait_for_selector('.item')
+        print('ok  exit returns to the games list')
+
+        # 5b. Saving: the next launch offers to continue from the snapshot taken on exit.
+        page.click('.item:has-text("Pocket Boy") .play')
+        wait_started(page)
+        page.wait_for_selector('#resume:not([hidden])')
+        page.click('#cont')
+        page.wait_for_selector('#resume', state='hidden')
+        print('ok  reopening the game offers Continue')
+        page.goto(base + '/index.html')
 
         # 6. Controls editor: pick GBA, move A, resize it, switch to the cross; all saved and reloaded.
         page.click('a:has-text("Controls")')
@@ -185,8 +223,9 @@ def main():
 
         # 7. The GBA player uses the saved layout, and has L/R.
         page.click('#back')
-        page.wait_for_selector('.tile')
-        page.click('.tile:has-text("Pocket Advance") .play')
+        page.wait_for_url('**/index.html')
+        page.goto(base + '/games.html?core=mgba')
+        page.click('.item:has-text("Pocket Advance") .play')
         wait_started(page)
         assert box(page, '.rp-stick.cross') and abs(box(page, '.rp-btn[data-id=a]')['w'] - 90) < 1
         assert box(page, '.rp-btn[data-id=l]') and box(page, '.rp-btn[data-id=r]')
@@ -201,12 +240,14 @@ def main():
         print('ok  reset restores defaults')
 
         # 9. Neo Geo: blocked until a BIOS exists; then the BIOS is placed next to the game.
-        page.goto(base + '/index.html')
-        page.click('.tile:has-text("mslug") .play')
+        page.goto(base + '/games.html?core=fbneo')
+        page.click('.item:has-text("mslug") .play')
         page.wait_for_selector('#msg:text("BIOS")')
+        page.goto(base + '/index.html')
         page.set_input_files('#bios', fake_bios)
         page.wait_for_selector('#biosLabel:text("✓")')
-        page.click('.tile:has-text("mslug") .play')
+        page.goto(base + '/games.html?core=fbneo')
+        page.click('.item:has-text("mslug") .play')
         page.wait_for_function(
             "window.EJS_emulator && window.EJS_emulator.gameManager && "
             "window.EJS_emulator.gameManager.FS.analyzePath('/neogeo.zip').exists", timeout=90000)

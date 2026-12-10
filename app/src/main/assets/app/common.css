@@ -1,0 +1,16 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; overflow-x: hidden; }
+body { display: flex; flex-direction: column; background: #12141a; color: #e8eaf0; font: 16px system-ui, sans-serif; padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+header { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; padding: 10px 0 6px; }
+h1 { margin: 0; font-size: 20px; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { background: #2f6bff; color: #fff; border: 0; border-radius: 10px; padding: 0 14px; font: inherit; min-height: 42px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.btn.alt { background: #2a2f3a; }
+.btn.on { background: #2f6bff; }
+#msg { flex: none; color: #ffb454; font-size: 14px; }
+#msg:not(:empty) { padding: 2px 0 6px; }
+main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 0 16px; }
+#empty { color: #8d96a8; }
+[hidden] { display: none !important; }
+@media (max-height: 520px) { h1 { font-size: 18px; } .btn { min-height: 38px; } header { padding: 6px 0 4px; } }

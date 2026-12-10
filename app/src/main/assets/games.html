@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RetroPlayer</title>
+<link rel="stylesheet" href="app/common.css">
+<style>
+  header h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg { display: flex; border-radius: 10px; overflow: hidden; }
+  .seg .btn { border-radius: 0; }
+
+  /* Tile view: a wrapping grid of covers. */
+  #games.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: 12px; }
+  .tiles .item { position: relative; aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; }
+  /* List view: one row per game with a small cover. */
+  #games.list { display: flex; flex-direction: column; gap: 8px; }
+  .list .item { position: relative; height: 72px; border-radius: 12px; overflow: hidden; }
+
+  .item { background: linear-gradient(160deg, var(--a), var(--b)); box-shadow: 0 4px 14px rgba(0, 0, 0, .4); }
+  .item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .list .item img { width: 96px; right: auto; }
+  .play { position: absolute; inset: 0; width: 100%; background: none; border: 0; color: #fff; font: inherit; text-align: left; padding: 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; }
+  .list .play { padding: 10px 52px 10px 108px; justify-content: center; }
+  .tiles .play { background: linear-gradient(transparent 45%, rgba(0, 0, 0, .75)); }
+  .play:active { background-color: rgba(255, 255, 255, .12); }
+  .title { font-weight: 700; font-size: 15px; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+  .tags { font-size: 11px; opacity: .85; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; }
+  .del { position: absolute; top: 2px; right: 2px; width: 40px; height: 40px; background: none; border: 0; color: rgba(255, 255, 255, .9); font-size: 16px; text-shadow: 0 1px 3px #000; }
+  .list .del { top: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="btn alt" href="index.html" aria-label="Back">‹ Back</a>
+  <h1 id="title">Games</h1>
+  <div class="seg">
+    <button class="btn alt" id="vList">List</button><button class="btn alt" id="vTiles">Tiles</button>
+  </div>
+</header>
+<div id="msg" role="status"></div>
+<main><div id="games"></div></main>
+<script src="app/detect.js"></script>
+<script src="app/systems.js"></script>
+<script src="app/db.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const say = (t) => { $('msg').textContent = t; };
+const VIEW = 'rp.view';
+const system = SYSTEMS.find((s) => s.core === new URLSearchParams(location.search).get('core'));
+if (!system) location.replace('index.html');
+
+let view = localStorage.getItem(VIEW) === 'list' ? 'list' : 'tiles';
+
+async function item(rom) {
+  const { title, tags } = prettyName(rom.name);
+  const li = document.createElement('div');
+  li.className = 'item';
+  li.style.setProperty('--a', system.a);
+  li.style.setProperty('--b', system.b);
+
+  const cover = await DB.getCover(rom.id);
+  if (cover) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = URL.createObjectURL(cover);
+    li.append(img);
+  }
+
+  const play = document.createElement('button');
+  play.className = 'play';
+  play.setAttribute('aria-label', 'Play ' + title);
+  const name = document.createElement('span');
+  name.className = 'title';
+  name.textContent = title;
+  const sub = document.createElement('span');
+  sub.className = 'tags';
+  // Neo Geo sets are identified by their exact zip name, so show it.
+  sub.textContent = rom.core === 'fbneo' ? rom.name : tags;
+  play.append(name, sub);
+  play.onclick = async () => {
+    if (rom.core === 'fbneo' && !(await DB.getBios())) return say('Add the Neo Geo BIOS (neogeo.zip) on the home page first.');
+    location.href = 'player.html?id=' + rom.id;
+  };
+
+  const del = document.createElement('button');
+  del.className = 'del';
+  del.textContent = '✕';
+  del.setAttribute('aria-label', 'Remove ' + rom.name);
+  del.onclick = async () => {
+    await DB.delRom(rom.id);
+    render();
+  };
+  li.append(play, del);
+  return li;
+}
+
+async function render() {
+  $('title').textContent = system.name;
+  $('vList').classList.toggle('on', view === 'list');
+  $('vTiles').classList.toggle('on', view === 'tiles');
+  const roms = (await DB.listRoms()).filter((r) => r.core === system.core).sort((a, b) => a.name.localeCompare(b.name));
+  if (!roms.length) return location.replace('index.html'); // last game removed
+  const box = $('games');
+  box.className = view;
+  box.replaceChildren(...(await Promise.all(roms.map(item))));
+}
+
+$('vList').onclick = () => { view = 'list'; localStorage.setItem(VIEW, view); render(); };
+$('vTiles').onclick = () => { view = 'tiles'; localStorage.setItem(VIEW, view); render(); };
+addEventListener('unhandledrejection', (e) => say('Error: ' + (e.reason && e.reason.message || e.reason)));
+if (system) render();
+</script>
+</body>
+</html>

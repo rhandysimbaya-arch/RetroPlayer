@@ -8,11 +8,18 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #game { width: 100vw; height: 100vh; }
+  #resume { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .6); font: 16px system-ui, sans-serif; color: #fff; }
+  #resume[hidden] { display: none; }
+  #resume div { background: #1c2029; border-radius: 14px; padding: 18px 22px; text-align: center; }
+  #resume p { margin: 0 0 14px; }
+  #resume button { background: #2f6bff; color: #fff; border: 0; border-radius: 10px; min-height: 44px; padding: 0 18px; margin: 0 6px; font: inherit; }
+  #resume button.alt { background: #2a2f3a; }
 </style>
 </head>
 <body>
 <div id="game"></div>
 <div id="controls" hidden></div>
+<div id="resume" hidden><div><p>Continue where you left off?</p><button id="cont">Continue</button><button id="fresh" class="alt">Start over</button></div></div>
 <script src="app/db.js"></script>
 <script src="app/layouts.js"></script>
 <script src="app/controls.js"></script>
@@ -31,10 +38,42 @@
   window.EJS_gameName = rom.name; // keeps the file extension; FBNeo needs the set name (e.g. mslug.zip)
   window.EJS_startOnLoaded = true;
   window.EJS_threads = false; // threaded cores need cross-origin isolation, which a WebView does not provide
-  window.EJS_defaultOptions = { 'virtual-gamepad': 'disabled' }; // our own controls (app/controls.js) replace EmulatorJS's
+  window.EJS_defaultOptions = {
+    'virtual-gamepad': 'disabled', // our own controls (app/controls.js) replace EmulatorJS's
+    'save-state-location': 'browser', // the default downloads a file instead of keeping the save
+    'save-save-interval': '30', // in-game saves (battery RAM) written every 30 s; the default is 5 minutes
+  };
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const live = () => (window.EJS_emulator && window.EJS_emulator.started ? window.EJS_emulator : null);
+  const stateKey = () => window.EJS_emulator.getBaseFileName() + '.resume';
+  // Writes the in-game save now and keeps a snapshot so the next launch can offer Continue.
+  const snapshot = () => {
+    const emu = live();
+    if (!emu) return null;
+    try { emu.gameManager.saveSaveFiles(); } catch (e) {}
+    try { return emu.storage.states.put(stateKey(), emu.gameManager.getState()); } catch (e) { return null; } // some cores have no states
+  };
+  // The game's picture becomes its tile on the games page.
+  const takeCover = () => {
+    const emu = live();
+    if (emu) emu.gameManager.screenshot().then((png) => DB.setCover(rom.id, new Blob([png], { type: 'image/png' }))).catch(() => {});
+  };
+  let leaving = false;
 
   // "Exit Emulation" in the EmulatorJS menu only fires this event and then leaves a dead screen.
-  window.EJS_ready = () => window.EJS_emulator.on('exit', leave);
+  // The snapshot is taken first: EmulatorJS resets the game right after this event.
+  window.EJS_ready = () => window.EJS_emulator.on('exit', async () => {
+    if (leaving) return;
+    leaving = true;
+    await Promise.race([Promise.resolve(snapshot()), sleep(1500)]);
+    await sleep(300); // let the save files reach IndexedDB
+    leave();
+  });
+  addEventListener('pagehide', snapshot);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) snapshot(); });
+  setTimeout(takeCover, 10000);
+  setInterval(() => { if (!document.hidden) { snapshot(); takeCover(); } }, 60000);
 
   window.EJS_onGameStart = () => {
     const emu = window.EJS_emulator;
@@ -45,6 +84,14 @@
       send: (value, on) => emu.gameManager.simulateInput(0, value, on ? 1 : 0),
     });
     root.hidden = false;
+
+    emu.storage.states.get(stateKey()).then((saved) => {
+      if (!saved) return;
+      const box = document.getElementById('resume');
+      box.hidden = false;
+      document.getElementById('cont').onclick = () => { emu.gameManager.loadState(saved); box.hidden = true; };
+      document.getElementById('fresh').onclick = () => { box.hidden = true; };
+    });
 
     // Our controls step aside while the EmulatorJS menu bar or one of its popups is open.
     const sync = () => {
