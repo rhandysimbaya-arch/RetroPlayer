@@ -322,9 +322,10 @@ def main():
             {'name': 'readme.txt', 'size': 3, 'uri': 'content://fake/tree/document/txt'},  # not a game
         ]
         page.route('**/rom?u=*', lambda route: route.fulfill(body=gba_bytes) if 'fresh' in route.request.url else route.fulfill(body=open(psp, 'rb').read()) if 'psp' in route.request.url else route.fulfill(status=404, body=''))
-        page.add_init_script("window.Android = { hasFolder: () => true, changeFolder() {}, playPsp(uri, name) { window.__psp = [uri, name]; }, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
+        page.add_init_script("window.Android = { hasFolder: () => true, pspReport: () => 'Core loaded, waiting for the first frame', changeFolder() {}, playPsp(uri, name) { window.__psp = [uri, name]; }, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
         page.goto(base + '/index.html')
         page.evaluate("DB.addRom({ name: 'Gone PSP.iso', core: 'ppsspp', sniffed: true, uri: 'content://fake/tree/document/gone', size: 9, blob: new Blob([]) })")  # its file left the folder
+        page.wait_for_selector('#msg:text("stopped unexpectedly. Last step: Core loaded")')
         page.click('#scan')
         page.wait_for_selector('#msg:text("Imported 2 new game")')
         msg = page.inner_text('#msg')

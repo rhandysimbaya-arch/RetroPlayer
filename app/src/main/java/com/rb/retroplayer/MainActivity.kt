@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.webkit.JavascriptInterface
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -93,6 +94,14 @@ class MainActivity : ComponentActivity() {
     inner class Bridge {
         @JavascriptInterface fun hasFolder(): Boolean = treeUri() != null
         @JavascriptInterface fun scanFolder() = runOnUiThread { treeUri()?.let { scan(it) } ?: pickFolder() }
+        // The last PSP session's note, once, and only if that session did not end normally.
+        @JavascriptInterface fun pspReport(): String {
+            val f = File(filesDir, "psp/last.txt")
+            if (!f.exists()) return ""
+            val text = f.readText()
+            f.delete()
+            return if (text.startsWith("Closed normally")) "" else text
+        }
         @JavascriptInterface fun changeFolder() = runOnUiThread { pickFolder() }
         @JavascriptInterface fun playPsp(uri: String, name: String) = runOnUiThread {
             startActivity(Intent(this@MainActivity, PspActivity::class.java).putExtra("uri", uri).putExtra("name", name))

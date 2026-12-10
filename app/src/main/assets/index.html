@@ -112,6 +112,11 @@ if (window.Android) {
   $('folder').onclick = () => Android.changeFolder();
 }
 
+if (window.Android && Android.pspReport) {
+  const report = Android.pspReport();
+  if (report) say('The last PSP game stopped unexpectedly. Last step: ' + report);
+}
+
 window.onRomScan = async (json) => {
   $('folder').hidden = false;
   const files = JSON.parse(json);

@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
+import com.swordfish.libretrodroid.Variable
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -40,6 +41,11 @@ class PspActivity : ComponentActivity() {
     private var gameFd: ParcelFileDescriptor? = null
     private lateinit var root: FrameLayout
     private lateinit var status: TextView
+    private var frames = 0
+
+    // A native crash kills the app without a trace, so each step leaves a note; the library shows the last one next launch.
+    private val note by lazy { File(filesDir, "psp/last.txt") }
+    private fun mark(text: String) { try { note.parentFile?.mkdirs(); note.writeText(text) } catch (e: Exception) { /* diagnostics only */ } }
 
     // RetroPad input id (the numbers controls.js sends) to the Android key LibretroDroid maps back to that input.
     private val keys = mapOf(
@@ -82,6 +88,10 @@ class PspActivity : ComponentActivity() {
             override fun handleOnBackPressed() = finish()
         })
 
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e -> mark("Java crash in ${t.name}: $e"); previous?.uncaughtException(t, e) }
+        mark("Opening the game file")
+
         val uri = intent.getStringExtra("uri")
         val name = intent.getStringExtra("name") ?: "game.iso"
         if (uri == null) return fail("No game was given.")
@@ -92,6 +102,7 @@ class PspActivity : ComponentActivity() {
                 val system = File(filesDir, "psp/system").apply { mkdirs() }
                 val saves = File(filesDir, "psp/saves").apply { mkdirs() }
                 prepareAssets(system)
+                mark("Preparing the emulator")
                 val path = linkGame(uri, name)
                 runOnUiThread { start(path, system, saves) }
             } catch (e: Exception) {
@@ -138,7 +149,9 @@ class PspActivity : ComponentActivity() {
             gameFilePath = gamePath
             systemDirectory = system.path
             savesDirectory = saves.path
+            variables = arrayOf(Variable("ppsspp_backend", "opengl")) // this view only supports OpenGL ES
         }
+        mark("Emulator core starting")
         val view = GLRetroView(this, data)
         retro = view
         lifecycle.addObserver(view)
@@ -155,12 +168,12 @@ class PspActivity : ComponentActivity() {
             text = "PSP: starting…"
         }
         val started = System.currentTimeMillis()
-        var frames = 0
         lifecycleScope.launch {
             view.getGLRetroEvents().collect { event ->
-                if (event is GLRetroView.GLRetroEvents.SurfaceCreated) diag.text = "PSP: core loaded, waiting for the first frame…"
+                if (event is GLRetroView.GLRetroEvents.SurfaceCreated) { mark("Core loaded, waiting for the first frame"); diag.text = "PSP: core loaded, waiting for the first frame…" }
                 else if (event is GLRetroView.GLRetroEvents.FrameRendered) {
                     frames++
+                    if (frames % 120 == 1) mark("Running, $frames frames")
                     if (frames % 30 == 0) diag.text = "PSP: running, $frames frames, ${(System.currentTimeMillis() - started) / 1000}s"
                     if (frames == 600) diag.visibility = android.view.View.GONE // 10 s of frames: it works, get out of the way
                 }
@@ -193,6 +206,7 @@ class PspActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mark("Closed normally after $frames frames")
         gameFd?.close()
         super.onDestroy()
     }
