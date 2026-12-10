@@ -1,7 +1,13 @@
 package com.rb.retroplayer
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.webkit.JavascriptInterface
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -20,6 +26,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 
 private const val HOST = "appassets.androidplatform.net"
+private const val PREFS = "retroplayer"
+private const val TREE_KEY = "romsTree"
+private const val MAX_FILES = 5000
 
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
@@ -29,6 +38,62 @@ class MainActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         pendingPick?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
         pendingPick = null
+    }
+
+    // The ROMS folder the user picked once; Android remembers the permission across restarts.
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(TREE_KEY, uri.toString()).apply()
+            scan(uri)
+        }
+    }
+
+    private fun treeUri(): Uri? = getSharedPreferences(PREFS, MODE_PRIVATE).getString(TREE_KEY, null)?.let(Uri::parse)
+
+    private fun pickFolder() =
+        folderPicker.launch(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/ROMS"))
+
+    // Lists every file under the folder (sub-folders like "GBA Games" included) and hands the list to the page.
+    private fun scan(tree: Uri) = Thread {
+        val files = JSONArray()
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
+        )
+        fun walk(docId: String, depth: Int) {
+            if (depth > 6) return
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            contentResolver.query(children, cols, null, null, null)?.use { c ->
+                while (c.moveToNext() && files.length() < MAX_FILES) {
+                    val id = c.getString(0)
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) walk(id, depth + 1)
+                    else files.put(
+                        JSONObject().put("name", c.getString(1)).put("size", c.getLong(3))
+                            .put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()),
+                    )
+                }
+            }
+        }
+        try { walk(DocumentsContract.getTreeDocumentId(tree), 0) } catch (e: Exception) { /* the page gets what was found */ }
+        runOnUiThread { web.evaluateJavascript("window.onRomScan(${JSONObject.quote(files.toString())})", null) }
+    }.start()
+
+    // Streams one file of the picked folder to the page. Anything outside that folder is refused.
+    private fun romResponse(raw: String?): WebResourceResponse {
+        val tree = treeUri()
+        if (tree != null && raw != null && raw.startsWith("$tree/document/")) {
+            try {
+                contentResolver.openInputStream(Uri.parse(raw))?.let { return WebResourceResponse("application/octet-stream", null, it) }
+            } catch (e: Exception) { /* falls through to 404 */ }
+        }
+        return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    }
+
+    inner class Bridge {
+        @JavascriptInterface fun hasFolder(): Boolean = treeUri() != null
+        @JavascriptInterface fun scanFolder() = runOnUiThread { treeUri()?.let { scan(it) } ?: pickFolder() }
+        @JavascriptInterface fun changeFolder() = runOnUiThread { pickFolder() }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -51,12 +116,14 @@ class MainActivity : ComponentActivity() {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mediaPlaybackRequiresUserGesture = false
+            addJavascriptInterface(Bridge(), "Android") // only our own pages load here (see shouldOverrideUrlLoading)
             setOnLongClickListener { true } // no text-selection menu while holding on-screen buttons
             isHapticFeedbackEnabled = false
 
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    assets.shouldInterceptRequest(request.url)
+                    if (request.url.host == HOST && request.url.path == "/rom") romResponse(request.url.getQueryParameter("u"))
+                    else assets.shouldInterceptRequest(request.url)
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.url.host != HOST // never leave the app's own pages

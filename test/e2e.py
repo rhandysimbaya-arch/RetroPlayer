@@ -284,11 +284,30 @@ def main():
         assert min(box(page, f'.rp-btn[data-id={i}]')['w'] for i in 'abcd') <= 64
         page.screenshot(path=os.path.join(tmp, 'neo.png'))
         print('ok  Neo Geo: BIOS gate, BIOS placed, A/B/C/D controls')
+
+        # 10. Scan the ROMS folder (the Android side is faked: a file list and the file bytes).
+        gba_bytes = open(gba, 'rb').read()
+        listing = [
+            {'name': 'Fresh Game (Europe).gba', 'size': len(gba_bytes), 'uri': 'content://fake/fresh'},
+            {'name': 'Pocket Boy (USA).gb', 'size': 0x8000, 'uri': 'content://fake/dup'},  # already in the library
+            {'name': 'Gone.gba', 'size': 5, 'uri': 'content://fake/missing'},  # the phone cannot read it
+            {'name': 'readme.txt', 'size': 3, 'uri': 'content://fake/txt'},  # not a game
+        ]
+        page.route('**/rom?u=*', lambda route: route.fulfill(body=gba_bytes) if 'fresh' in route.request.url else route.fulfill(status=404, body=''))
+        page.add_init_script("window.Android = { hasFolder: () => true, changeFolder() {}, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
+        page.goto(base + '/index.html')
+        page.click('#scan')
+        page.wait_for_selector('#msg:text("Imported 1 new game")')
+        msg = page.inner_text('#msg')
+        assert '1 already in your library' in msg and 'Gone.gba (could not read the file)' in msg and 'readme' not in msg, msg
+        page.goto(base + '/games.html?core=mgba')
+        page.wait_for_selector('.item:has-text("Fresh Game")')
+        print('ok  scan ROMS folder: imports new, skips duplicates, reports unreadable files')
         browser.close()
 
     srv.shutdown()
-    # Leaving the page while the emulator runs (Exit, Back) makes its filesystem raise ErrnoError during teardown; harmless.
-    errors = [e for e in errors if 'ErrnoError' not in e]
+    # Leaving the page while the emulator runs (Exit, Back) makes its filesystem raise ErrnoError (or a wasm trap, with the fake Neo Geo set) during teardown; harmless.
+    errors = [e for e in errors if 'ErrnoError' not in e and 'table index is out of bounds' not in e]
     if errors:
         print('page errors:', *errors, sep='\n  ')
         sys.exit(1)

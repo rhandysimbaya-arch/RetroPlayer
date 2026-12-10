@@ -22,6 +22,8 @@
   <div class="btns">
     <label class="btn">Add game<input id="add" type="file" multiple hidden></label>
     <label class="btn alt" id="biosLabel">Neo Geo BIOS<input id="bios" type="file" hidden></label>
+    <button class="btn alt" id="scan" hidden>Scan ROMS folder</button>
+    <button class="btn alt" id="folder" hidden>Change folder</button>
     <a class="btn alt" href="controls.html">Controls</a>
   </div>
 </header>
@@ -96,6 +98,46 @@ $('bios').onchange = async (e) => {
   } catch (err) {
     say('Could not save the BIOS (' + err.message + ')');
   }
+  render();
+};
+
+// Inside the Android app: import everything from the user's ROMS folder (e.g. Documents/ROMS, sub-folders included).
+if (window.Android) {
+  $('scan').hidden = false;
+  $('folder').hidden = !Android.hasFolder();
+  $('scan').onclick = () => { say('Scanning your ROMS folder…'); Android.scanFolder(); };
+  $('folder').onclick = () => Android.changeFolder();
+}
+
+window.onRomScan = async (json) => {
+  $('folder').hidden = false;
+  const files = JSON.parse(json);
+  const isBios = (f) => f.name.toLowerCase() === 'neogeo.zip';
+  const games = files.filter((f) => detectCore(f.name) && !isBios(f));
+  const have = new Set((await DB.listRoms()).map((r) => r.name + '|' + r.blob.size));
+  const get = async (f) => {
+    const r = await fetch('/rom?u=' + encodeURIComponent(f.uri));
+    if (!r.ok) throw new Error('could not read the file');
+    return r.blob();
+  };
+  const bios = files.find(isBios);
+  if (bios && !(await DB.getBios())) { try { await DB.setBios(await get(bios)); } catch (e) {} }
+  let added = 0, dup = 0;
+  const failed = [];
+  for (const [i, f] of games.entries()) {
+    const key = f.name + '|' + f.size;
+    if (have.has(key)) { dup++; continue; }
+    say('Importing ' + (i + 1) + '/' + games.length + ': ' + f.name + '…');
+    try {
+      await DB.addRom({ name: f.name, core: detectCore(f.name), blob: await get(f) });
+      have.add(key);
+      added++;
+    } catch (e) {
+      failed.push(f.name + ' (' + e.message + ')');
+    }
+  }
+  say(!games.length ? 'No games found in that folder.'
+    : 'Imported ' + added + ' new game(s)' + (dup ? ', ' + dup + ' already in your library' : '') + (failed.length ? '. Could not add: ' + failed.join(', ') : '.'));
   render();
 };
 
