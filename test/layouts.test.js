@@ -1,41 +1,62 @@
 const assert = require('assert');
-const { layoutFor } = require('../app/src/main/assets/app/layouts.js');
+const L = require('../app/src/main/assets/app/layouts.js');
 
-const byId = (layout, id) => layout.find((c) => c.id === id);
-const inputs = (layout) => Object.fromEntries(layout.filter((c) => c.type === 'button').map((c) => [c.id, c.input_value]));
+const memoryStorage = () => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+};
 
-assert.strictEqual(layoutFor('nope'), null);
+// Cores map to systems; unknown cores are not playable.
+assert.deepStrictEqual(['gambatte', 'mgba', 'fbneo'].map(L.systemOf), ['gb', 'gba', 'neogeo']);
+assert.strictEqual(L.systemOf('nope'), null);
 
-for (const core of ['gambatte', 'mgba', 'fbneo']) {
-  const layout = layoutFor(core);
-  assert.ok(Array.isArray(layout), core);
+const idsOf = (system) => L.controlDefs(system).map((c) => c.id);
+const valueOf = (system, id) => L.controlDefs(system).find((c) => c.id === id).value;
 
-  // The movement control is the rotating joystick zone, never the cross-shaped dpad.
-  assert.strictEqual(layout.filter((c) => c.type === 'dpad').length, 0, core + ' has a dpad');
-  const zones = layout.filter((c) => c.type === 'zone');
-  assert.strictEqual(zones.length, 1, core + ' needs exactly one joystick');
-  assert.deepStrictEqual(zones[0].inputValues, [4, 5, 6, 7]);
-  assert.strictEqual(zones[0].joystickInput, false);
-
-  // EmulatorJS rejects the whole layout (and falls back to its default) if a button is malformed.
-  const ids = layout.map((c) => c.id);
-  assert.strictEqual(new Set(ids).size, ids.length, core + ' has duplicate ids');
-  for (const c of layout.filter((c) => c.type === 'button')) {
-    assert.ok(['left', 'right', 'center', 'top'].includes(c.location), c.id);
-    assert.ok(Number.isInteger(c.input_value), c.id);
+for (const system of ['gb', 'gba', 'neogeo']) {
+  const layout = L.defaultLayout(system);
+  assert.strictEqual(layout.stickKind, 'joystick', system);
+  const ids = idsOf(system);
+  assert.strictEqual(new Set(ids).size, ids.length, system + ' duplicate ids');
+  for (const id of ['select', 'start', 'fast', 'slow']) assert.ok(ids.includes(id), system + ' missing ' + id);
+  for (const [id, c] of Object.entries({ stick: layout.stick, ...layout.controls })) {
+    assert.ok(c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1, `${system}.${id} position`);
+    assert.ok(c.size >= L.MIN_SIZE && c.size <= L.MAX_SIZE, `${system}.${id} size`);
   }
-  for (const id of ['start', 'select', 'speed_fast', 'speed_slow']) assert.ok(byId(layout, id), core + ' missing ' + id);
+  assert.deepStrictEqual(Object.keys(layout.controls).sort(), ids.slice().sort(), system + ' layout/def mismatch');
+  // The stick is the biggest thing on screen and the face buttons are modest.
+  assert.ok(layout.stick.size >= 140, system + ' stick too small');
 }
+assert.ok(L.defaultLayout('gb').controls.a.size <= 72 && L.defaultLayout('gba').controls.b.size <= 72);
+assert.ok(L.defaultLayout('neogeo').controls.c.size <= 64);
 
-// RetroPad ids: B=0, A=8, Y=1, X=9, L=10, R=11, select=2, start=3.
-assert.deepStrictEqual(
-  { a: inputs(layoutFor('mgba')).a, b: inputs(layoutFor('mgba')).b, l: inputs(layoutFor('mgba')).l, r: inputs(layoutFor('mgba')).r },
-  { a: 8, b: 0, l: 10, r: 11 });
-assert.deepStrictEqual({ a: inputs(layoutFor('gambatte')).a, b: inputs(layoutFor('gambatte')).b }, { a: 8, b: 0 });
-assert.strictEqual(byId(layoutFor('gambatte'), 'l'), undefined);
+// RetroPad ids: B=0, A=8, Y=1, X=9, L=10, R=11, select=2, start=3, fast=27, slow=29.
+assert.deepStrictEqual(['a', 'b', 'l', 'r'].map((i) => valueOf('gba', i)), [8, 0, 10, 11]);
+assert.deepStrictEqual(['a', 'b'].map((i) => valueOf('gb', i)), [8, 0]);
+assert.ok(!idsOf('gb').includes('l'));
+assert.deepStrictEqual(['a', 'b', 'c', 'd'].map((i) => valueOf('neogeo', i)), [0, 8, 1, 9]); // Neo Geo A,B,C,D
+assert.deepStrictEqual(['select', 'start', 'fast', 'slow'].map((i) => valueOf('gba', i)), [2, 3, 27, 29]);
 
-// Neo Geo A/B/C/D map to RetroPad B, A, Y, X.
-const neo = inputs(layoutFor('fbneo'));
-assert.deepStrictEqual({ a: neo.a, b: neo.b, c: neo.c, d: neo.d }, { a: 0, b: 8, c: 1, d: 9 });
+// Saving, loading, resetting: each system keeps its own layout.
+const store = memoryStorage();
+assert.deepStrictEqual(L.loadLayout('gba', store), L.defaultLayout('gba'));
+const mine = L.defaultLayout('gba');
+mine.stickKind = 'cross';
+mine.controls.a = { x: 0.5, y: 0.25, size: 90 };
+L.saveLayout('gba', mine, store);
+assert.deepStrictEqual(L.loadLayout('gba', store), mine);
+assert.deepStrictEqual(L.loadLayout('gb', store), L.defaultLayout('gb'));
+L.resetLayout('gba', store);
+assert.deepStrictEqual(L.loadLayout('gba', store), L.defaultLayout('gba'));
+
+// Bad saved data never breaks the player: junk is clamped or replaced by defaults.
+store.setItem(L.storageKey('gb'), '{not json');
+assert.deepStrictEqual(L.loadLayout('gb', store), L.defaultLayout('gb'));
+store.setItem(L.storageKey('gb'), JSON.stringify({ stickKind: 'wheel', stick: { x: 5, y: -2, size: 9999 }, controls: { a: { x: 'no', y: 0.4, size: 1 }, zzz: { x: 0, y: 0, size: 50 } } }));
+const fixed = L.loadLayout('gb', store);
+assert.strictEqual(fixed.stickKind, 'joystick');
+assert.deepStrictEqual(fixed.stick, { x: 1, y: 0, size: L.MAX_SIZE });
+assert.deepStrictEqual(fixed.controls.a, { x: L.defaultLayout('gb').controls.a.x, y: 0.4, size: L.MIN_SIZE });
+assert.strictEqual(fixed.controls.zzz, undefined);
 
 console.log('layouts: all checks passed');

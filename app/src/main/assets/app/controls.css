@@ -1,0 +1,34 @@
+/* RetroPlayer touch controls, shared by the player and the controls editor. */
+.rp-controls { position: fixed; inset: 0; pointer-events: none; z-index: 500; }
+.rp-controls[hidden] { display: none; }
+
+.rp-ctl {
+  position: absolute; transform: translate(-50%, -50%); box-sizing: border-box;
+  pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; text-shadow: 0 1px 2px #000; font: 700 20px system-ui, sans-serif;
+  background: rgba(20, 22, 28, .5); border: 2px solid rgba(255, 255, 255, .7);
+}
+.rp-btn.round { border-radius: 50%; }
+.rp-btn.pill { border-radius: 999px; font-weight: 600; }
+.rp-btn.down { background: rgba(120, 130, 150, .85); }
+
+.rp-stick { border-radius: 50%; background: rgba(20, 22, 28, .35); border: 2px solid rgba(255, 255, 255, .55); }
+.rp-thumb {
+  position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; border-radius: 50%;
+  transform: translate(-50%, -50%); pointer-events: none;
+  background: rgba(200, 210, 230, .75); border: 2px solid #fff;
+}
+
+/* Cross: five squares so each arm can light up on its own. */
+.rp-stick.cross { background: none; border: 0; border-radius: 0; }
+.rp-arm { position: absolute; box-sizing: border-box; pointer-events: none; background: rgba(20, 22, 28, .5); border: 2px solid rgba(255, 255, 255, .7); }
+.rp-arm.on { background: rgba(120, 130, 150, .85); }
+.rp-arm.up { left: 33%; top: 0; width: 34%; height: 34%; border-radius: 10px 10px 0 0; }
+.rp-arm.down { left: 33%; top: 66%; width: 34%; height: 34%; border-radius: 0 0 10px 10px; }
+.rp-arm.left { left: 0; top: 33%; width: 34%; height: 34%; border-radius: 10px 0 0 10px; }
+.rp-arm.right { left: 66%; top: 33%; width: 34%; height: 34%; border-radius: 0 10px 10px 0; }
+.rp-arm.mid { left: 33%; top: 33%; width: 34%; height: 34%; }
+
+.rp-controls.edit .rp-ctl { cursor: move; }
+.rp-ctl.sel { outline: 2px solid #2f6bff; outline-offset: 3px; }

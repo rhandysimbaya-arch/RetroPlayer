@@ -1,36 +1,72 @@
-// On-screen controls per core, in EmulatorJS's VirtualGamepadSettings format.
-// Landscape layout: rotating joystick on the left, big face buttons low on the right (sizes are in player.html's CSS).
-// Offsets are relative to the left/right control containers, which player.html enlarges to 190px tall.
-// shortcut: positions are tuned for a ~850x400 css-px landscape phone screen, upgrade if other sizes look off.
+// On-screen controls: what each system has, the default layout, and the user's saved layout.
+// Positions are fractions of the screen (0..1, centre of the control), sizes are css pixels.
+// shortcut: one layout for all orientations, tuned for landscape, upgrade if portrait play matters.
 
-const stick = { type: 'zone', id: 'dpad', location: 'left', left: '50%', top: '50%', joystickInput: false, inputValues: [4, 5, 6, 7] };
+const MIN_SIZE = 40;
+const MAX_SIZE = 240;
 
-const face = (id, text, input_value, left, top) =>
-  ({ type: 'button', text, id, location: 'right', left, top, bold: true, fontSize: 38, input_value });
+const SYSTEM_OF_CORE = { gambatte: 'gb', mgba: 'gba', fbneo: 'neogeo' };
 
-const menu = [
-  { type: 'button', text: 'Select', id: 'select', location: 'center', left: -5, fontSize: 15, block: true, input_value: 2 },
-  { type: 'button', text: 'Start', id: 'start', location: 'center', left: 60, fontSize: 15, block: true, input_value: 3 },
-  { type: 'button', text: 'Fast', id: 'speed_fast', location: 'center', left: -35, top: 50, fontSize: 15, block: true, input_value: 27 },
-  { type: 'button', text: 'Slow', id: 'speed_slow', location: 'center', left: 95, top: 50, fontSize: 15, block: true, input_value: 29 },
-];
+// value = RetroPad input id: B=0, Y=1, select=2, start=3, A=8, X=9, L=10, R=11, fast=27, slow=29.
+const face = (id, label, value) => ({ id, label, value, shape: 'round' });
+const pill = (id, label, value) => ({ id, label, value, shape: 'pill' });
+const menu = [pill('select', 'Select', 2), pill('start', 'Start', 3), pill('fast', 'Fast', 27), pill('slow', 'Slow', 29)];
 
-// A sits up and to the right, B down and to the left, like the thumb's natural arc.
-const gb = [stick, face('a', 'A', 8, 124, 14), face('b', 'B', 0, 24, 84), ...menu];
-
-const LAYOUTS = {
-  gambatte: gb,
-  mgba: [
-    ...gb,
-    { type: 'button', text: 'L', id: 'l', location: 'left', left: -11, top: -63, bold: true, block: true, input_value: 10 },
-    { type: 'button', text: 'R', id: 'r', location: 'right', right: -11, top: -63, bold: true, block: true, input_value: 11 },
-  ],
-  // Neo Geo A, B, C, D = RetroPad B, A, Y, X. A/B on the bottom row, C/D above.
-  fbneo: [stick, face('c', 'C', 1, 6, 4), face('d', 'D', 9, 128, 1), face('a', 'A', 0, 6, 106), face('b', 'B', 8, 128, 98), ...menu],
+const DEFS = {
+  gb: [face('a', 'A', 8), face('b', 'B', 0), ...menu],
+  gba: [face('a', 'A', 8), face('b', 'B', 0), pill('l', 'L', 10), pill('r', 'R', 11), ...menu],
+  // Neo Geo A, B, C, D are RetroPad B, A, Y, X.
+  neogeo: [face('a', 'A', 0), face('b', 'B', 8), face('c', 'C', 1), face('d', 'D', 9), ...menu],
 };
 
-function layoutFor(core) {
-  return LAYOUTS[core] || null;
+const at = (x, y, size) => ({ x, y, size });
+const MENU_POS = { select: at(0.42, 0.93, 64), start: at(0.58, 0.93, 64), fast: at(0.3, 0.93, 56), slow: at(0.7, 0.93, 56) };
+
+// A sits up and to the right, B down and to the left: the thumb's natural arc.
+const GB_POS = { a: at(0.9, 0.62, 68), b: at(0.79, 0.78, 68), ...MENU_POS };
+const DEFAULTS = {
+  gb: GB_POS,
+  gba: { ...GB_POS, l: at(0.07, 0.12, 64), r: at(0.93, 0.12, 64) },
+  neogeo: { c: at(0.75, 0.58, 60), d: at(0.88, 0.5, 60), a: at(0.75, 0.8, 60), b: at(0.88, 0.72, 60), ...MENU_POS },
+};
+const STICK = at(0.13, 0.7, 150);
+
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const control = (c, base) => ({
+  x: clamp(num(c && c.x, base.x), 0, 1),
+  y: clamp(num(c && c.y, base.y), 0, 1),
+  size: clamp(num(c && c.size, base.size), MIN_SIZE, MAX_SIZE),
+});
+
+const systemOf = (core) => SYSTEM_OF_CORE[core] || null;
+const controlDefs = (system) => DEFS[system];
+const storageKey = (system) => 'rp.controls.v1.' + system;
+
+function defaultLayout(system) {
+  return { stickKind: 'joystick', stick: { ...STICK }, controls: JSON.parse(JSON.stringify(DEFAULTS[system])) };
 }
 
-if (typeof module !== 'undefined') module.exports = { layoutFor };
+// Fills gaps from the defaults and clamps anything out of range, so a bad save can never break the player.
+function sanitize(system, saved) {
+  const base = defaultLayout(system);
+  const s = saved && typeof saved === 'object' ? saved : {};
+  const controls = {};
+  for (const id of Object.keys(base.controls)) controls[id] = control(s.controls && s.controls[id], base.controls[id]);
+  return { stickKind: s.stickKind === 'cross' ? 'cross' : 'joystick', stick: control(s.stick, base.stick), controls };
+}
+
+function loadLayout(system, storage = localStorage) {
+  try {
+    return sanitize(system, JSON.parse(storage.getItem(storageKey(system))));
+  } catch (e) {
+    return defaultLayout(system);
+  }
+}
+
+const saveLayout = (system, layout, storage = localStorage) => storage.setItem(storageKey(system), JSON.stringify(sanitize(system, layout)));
+const resetLayout = (system, storage = localStorage) => storage.removeItem(storageKey(system));
+
+const API = { MIN_SIZE, MAX_SIZE, systemOf, controlDefs, defaultLayout, loadLayout, saveLayout, resetLayout, storageKey };
+if (typeof module !== 'undefined') module.exports = API;
+else window.Layouts = API;

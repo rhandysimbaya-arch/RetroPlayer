@@ -1,19 +1,18 @@
-"""Browser smoke test: library -> add ROM -> launch -> core boots.
+"""Browser test of the whole app on a phone-sized landscape screen.
 
-Uses a synthetic Game Boy ROM (an infinite loop with a valid header), so no real game is needed.
-Neo Geo is checked only up to the BIOS being placed next to the game; real Neo Geo boot needs real files.
+Uses synthetic Game Boy / GBA ROMs (infinite loops with valid headers), so no real game is needed.
+Neo Geo is checked only up to the BIOS being placed next to the game; a real boot needs real files.
 Run: python3 test/e2e.py
 """
-import functools, http.server, os, sys, threading, tempfile, zipfile
+import functools, http.server, os, sys, threading, tempfile, zipfile, json
 
 from playwright.sync_api import sync_playwright
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets')
 LOGO = bytes.fromhex('CEED6666CC0D000B03730083000C000D0008111F8889000EDCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E')
-
-
-# EmulatorJS shows the touch controls by default only for mobile user agents, like the phone's.
+# The phone's user agent: EmulatorJS and the app treat mobile browsers differently.
 PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
+VIEW = {'width': 860, 'height': 396}  # the S24 Ultra in landscape, in css pixels
 
 
 def make_gb_rom(path):
@@ -41,19 +40,6 @@ def make_gba_rom(path):
     open(path, 'wb').write(rom)
 
 
-def controls(page, shot=None):
-    """Sizes and positions of the on-screen controls, in css pixels."""
-    page.wait_for_selector('.ejs_virtualGamepad_button.b_a', timeout=30000)
-    if shot:
-        page.screenshot(path=shot)
-    return page.evaluate("""() => {
-        const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect();
-            return { w: b.width, h: b.height, top: b.top, bottom: b.bottom }; };
-        return { dpad: document.querySelectorAll('.ejs_dpad_main').length, nipple: document.querySelectorAll('.nipple').length,
-                 a: r('.b_a'), b: r('.b_b'), c: r('.b_c'), d: r('.b_d'), l: r('.b_l'), r: r('.b_r'), vh: innerHeight };
-    }""")
-
-
 def serve():
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ASSETS)
     handler.log_message = lambda *a, **k: None
@@ -62,98 +48,182 @@ def serve():
     return srv, f'http://127.0.0.1:{srv.server_port}'
 
 
+def box(page, selector):
+    return page.evaluate("""(s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }""", selector)
+
+
+def wait_started(page):
+    page.wait_for_function('window.EJS_emulator && window.EJS_emulator.started === true', timeout=90000)
+    # EmulatorJS shows its menu bar for ~3s at start; the controls step aside until it closes.
+    page.wait_for_function("EJS_emulator.elements.menu.classList.contains('ejs_menu_bar_hidden') && !document.getElementById('controls').hidden && !!document.querySelector('.rp-stick')", timeout=30000)
+    page.wait_for_timeout(500)
+
+
+def spy_inputs(page):
+    """Records every input the touch controls send to the core, as [input id, 1 or 0]."""
+    page.evaluate("""() => { window.__in = []; const gm = EJS_emulator.gameManager; const orig = gm.simulateInput.bind(gm);
+        gm.simulateInput = (p, v, on) => { window.__in.push([v, on]); return orig(p, v, on); }; }""")
+
+
+def inputs(page):
+    return page.evaluate('window.__in')
+
+
 def main():
     tmp = tempfile.mkdtemp()
-    gb = os.path.join(tmp, 'Test Game.gb')
+    gb, gba = os.path.join(tmp, 'Pocket Boy (USA).gb'), os.path.join(tmp, 'Pocket Advance (USA, Australia).gba')
     make_gb_rom(gb)
+    make_gba_rom(gba)
+    notes = os.path.join(tmp, 'notes.txt')
+    open(notes, 'w').write('not a game')
     fake_set, fake_bios = os.path.join(tmp, 'mslug.zip'), os.path.join(tmp, 'neogeo.zip')
     for p in (fake_set, fake_bios):
         with zipfile.ZipFile(p, 'w') as z:
             z.writestr('dummy.bin', b'\0' * 64)
 
-    srv, base = serve()
+    srv, _ = serve()
     # A non-localhost host name, like the app's own: EmulatorJS only calls its online version check on localhost.
-    host = f'rp.test:{srv.server_port}'
-    base = f'http://{host}'
+    base = f'http://rp.test:{srv.server_port}'
     errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=[
             '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
             '--host-resolver-rules=MAP rp.test 127.0.0.1', f'--unsafely-treat-insecure-origin-as-secure={base}'])
-        page = browser.new_context(has_touch=True, is_mobile=True, viewport={'width': 860, 'height': 396}, user_agent=PHONE_UA).new_page()
+        ctx = browser.new_context(has_touch=True, is_mobile=True, viewport=VIEW, user_agent=PHONE_UA)
+        page = ctx.new_page()
         page.on('pageerror', lambda e: errors.append(str(e)))
+        cdp = ctx.new_cdp_session(page)
 
-        # 1. Library starts empty, rejects unsupported files, accepts a Game Boy ROM.
+        def touch(kind, x, y):
+            cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [] if kind == 'touchEnd' else [{'x': x, 'y': y, 'id': 1}]})
+
+        # 1. Library: empty state, visible failures, adding games.
         page.goto(base + '/index.html')
         page.wait_for_selector('#empty:not([hidden])')
-        page.set_input_files('#add', os.path.join(tmp, 'neogeo.zip'))  # a .zip is accepted as Neo Geo set
-        page.wait_for_selector('li')
-        page.click('li .del')
+        page.set_input_files('#add', fake_bios)  # a .zip is accepted as a Neo Geo set
+        page.wait_for_selector('.tile')
+        page.click('.tile .del')
         page.wait_for_selector('#empty:not([hidden])')
-        notes = os.path.join(tmp, 'notes.txt')
-        open(notes, 'w').write('not a game')
-        page.set_input_files('#add', notes)  # a failure must be visible, never silent
+        page.set_input_files('#add', notes)
         page.wait_for_selector('#msg:text("unsupported")')
-        page.set_input_files('#add', gb)
-        page.wait_for_selector('#msg:text("Added 1 game")')
-        page.wait_for_selector('li .sys:text("Game Boy / GBC")')
-        print('ok  library add/remove + detection')
+        page.set_input_files('#add', [gb, gba, fake_set])
+        page.wait_for_selector('#msg:text("Added 3 game")')
+        print('ok  library add/remove, unsupported files reported')
 
-        # 2. Launch the Game Boy ROM and wait for the core to start.
-        page.click('li .play')
+        # 2. Netflix-style rows by system, in order, and the page fits the screen.
+        heads = page.eval_on_selector_all('section h2', 'els => els.map(e => e.firstChild.textContent.trim())')
+        assert heads == ['Game Boy Advance', 'Game Boy / Color', 'Neo Geo'], heads
+        titles = page.eval_on_selector_all('.tile .title', 'els => els.map(e => e.textContent)')
+        assert titles == ['Pocket Advance', 'Pocket Boy', 'mslug'], titles
+        fit = page.evaluate('({sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, vw: innerWidth, vh: innerHeight})')
+        assert fit['sw'] <= fit['vw'] and fit['sh'] <= fit['vh'], fit  # no page-level scrolling
+        tile = box(page, '.tile')
+        assert tile['h'] <= VIEW['height'] * 0.4 and tile['bottom'] < VIEW['height'], tile
+        page.screenshot(path=os.path.join(tmp, 'library.png'))
+        print('ok  library rows by system, fits the landscape screen')
+
+        # 3. Game Boy: our controls replace EmulatorJS's; sizes; presses reach the core.
+        page.click('.tile:has-text("Pocket Boy") .play')
         page.wait_for_url('**/player.html?id=*')
-        page.wait_for_function('window.EJS_emulator && window.EJS_emulator.started === true', timeout=90000)
-        page.wait_for_selector('#game canvas')
-        page.wait_for_timeout(1500)
-        print('ok  Game Boy core booted the test ROM')
-        c = controls(page, os.path.join(tmp, 'gb.png'))
-        assert c['dpad'] == 0 and c['nipple'] >= 1, c  # rotating joystick, not the cross
-        assert c['a']['w'] >= 90 and c['b']['w'] >= 90, c  # big A/B
-        assert c['vh'] - c['b']['bottom'] < 60, c  # low on the screen
-        print('ok  Game Boy controls: joystick + big low A/B')
+        wait_started(page)
+        assert page.evaluate("getComputedStyle(EJS_emulator.virtualGamepad).display") == 'none'
+        stick, a = box(page, '.rp-stick'), box(page, '.rp-btn[data-id=a]')
+        assert stick['w'] >= 140 and a['w'] <= 72, (stick, a)  # big joystick, modest buttons
+        page.screenshot(path=os.path.join(tmp, 'gb.png'))
+        spy_inputs(page)
+        page.touchscreen.tap(a['x'], a['y'])
+        page.wait_for_timeout(200)
+        assert inputs(page) == [[8, 1], [8, 0]], inputs(page)
+        page.evaluate('window.__in.length = 0')
+        touch('touchStart', stick['x'], stick['y'])
+        touch('touchMove', stick['x'] + 60, stick['y'])
+        page.wait_for_timeout(100)
+        assert [7, 1] in inputs(page), inputs(page)
+        touch('touchMove', stick['x'] - 50, stick['y'] - 50)  # up-left: a diagonal presses two directions
+        page.wait_for_timeout(100)
+        assert [4, 1] in inputs(page) and [6, 1] in inputs(page) and [7, 0] in inputs(page), inputs(page)
+        touch('touchEnd', 0, 0)
+        page.wait_for_timeout(100)
+        assert [4, 0] in inputs(page) and [6, 0] in inputs(page), inputs(page)
+        print('ok  Game Boy: own controls, joystick 8-way, A reaches the core')
 
-        # GBA: same controls plus L/R.
-        gba = os.path.join(tmp, 'Pocket Test.gba')
-        make_gba_rom(gba)
-        page.goto(base + '/index.html')
-        page.set_input_files('#add', gba)
-        page.wait_for_selector('li:has-text("Pocket Test.gba") .play')
-        page.click('li:has-text("Pocket Test.gba") .play')
-        page.wait_for_function('window.EJS_emulator && window.EJS_emulator.started === true', timeout=90000)
-        c = controls(page, os.path.join(tmp, 'gba.png'))
-        assert c['dpad'] == 0 and c['nipple'] >= 1 and c['l'] and c['r'], c
-        assert c['a']['w'] >= 90 and c['b']['w'] >= 90, c
-        print('ok  GBA controls: joystick + big low A/B + L/R')
+        # 4. Controls step aside while the EmulatorJS menu is open.
+        page.evaluate('EJS_emulator.menu.open(true)')
+        page.wait_for_selector('#controls[hidden]', state='attached')
+        page.evaluate('EJS_emulator.menu.close()')
+        page.wait_for_selector('#controls:not([hidden])')
+        print('ok  controls hide while the menu is open')
 
-        # 3. Neo Geo gate: playing a Neo Geo set without a BIOS is refused with a message.
+        # 5. Exit goes back to the library instead of freezing.
+        page.evaluate("EJS_emulator.callEvent('exit')")
+        page.wait_for_url('**/index.html')
+        page.wait_for_selector('.tile')
+        print('ok  exit returns to the library')
+
+        # 6. Controls editor: pick GBA, move A, resize it, switch to the cross; all saved and reloaded.
+        page.click('a:has-text("Controls")')
+        page.wait_for_url('**/controls.html')
+        page.click('#systems button[data-s=gba]')
+        a = box(page, '.rp-btn[data-id=a]')
+        page.mouse.move(a['x'], a['y'])
+        page.mouse.down()
+        page.mouse.move(a['x'] - 150, a['y'] - 60, steps=6)
+        page.mouse.up()
+        page.wait_for_selector('#sizeBox:not([hidden])')
+        page.fill('#size', '90')
+        page.click('#kinds button[data-k=cross]')
+        saved = json.loads(page.evaluate("localStorage.getItem('rp.controls.v1.gba')"))
+        assert saved['stickKind'] == 'cross' and saved['controls']['a']['size'] == 90, saved
+        assert saved['controls']['a']['x'] < 0.8 and saved['controls']['a']['y'] < 0.55, saved['controls']['a']
+        page.screenshot(path=os.path.join(tmp, 'editor.png'))
+        page.reload()
+        page.wait_for_selector('.rp-stick.cross')
+        assert abs(box(page, '.rp-btn[data-id=a]')['w'] - 90) < 1
+        assert page.evaluate("localStorage.getItem('rp.controls.v1.gb')") is None  # other systems untouched
+        print('ok  editor: move, resize, cross; saved and restored')
+
+        # 7. The GBA player uses the saved layout, and has L/R.
+        page.click('#back')
+        page.wait_for_selector('.tile')
+        page.click('.tile:has-text("Pocket Advance") .play')
+        wait_started(page)
+        assert box(page, '.rp-stick.cross') and abs(box(page, '.rp-btn[data-id=a]')['w'] - 90) < 1
+        assert box(page, '.rp-btn[data-id=l]') and box(page, '.rp-btn[data-id=r]')
+        page.screenshot(path=os.path.join(tmp, 'gba.png'))
+        print('ok  GBA player uses the saved layout (cross, A at 90px, L/R)')
+
+        # 8. Reset brings the defaults back.
+        page.goto(base + '/controls.html')
+        page.click('#reset')
+        assert page.evaluate("localStorage.getItem('rp.controls.v1.gba')") is None
+        page.wait_for_selector('.rp-stick:not(.cross)')
+        print('ok  reset restores defaults')
+
+        # 9. Neo Geo: blocked until a BIOS exists; then the BIOS is placed next to the game.
         page.goto(base + '/index.html')
-        page.set_input_files('#add', fake_set)
-        page.wait_for_selector('li .sys:text("Neo Geo")')
-        page.click('li:has-text("mslug") .play')
+        page.click('.tile:has-text("mslug") .play')
         page.wait_for_selector('#msg:text("BIOS")')
-        print('ok  Neo Geo blocked until BIOS is added')
-
-        # 4. With a BIOS, the player starts and neogeo.zip is written next to the game.
         page.set_input_files('#bios', fake_bios)
         page.wait_for_selector('#biosLabel:text("✓")')
-        page.click('li:has-text("mslug") .play')
-        page.wait_for_url('**/player.html?id=*')
+        page.click('.tile:has-text("mslug") .play')
         page.wait_for_function(
             "window.EJS_emulator && window.EJS_emulator.gameManager && "
             "window.EJS_emulator.gameManager.FS.analyzePath('/neogeo.zip').exists", timeout=90000)
-        print('ok  Neo Geo BIOS written as /neogeo.zip next to the game')
-        c = controls(page, os.path.join(tmp, 'neo.png'))
-        assert c['dpad'] == 0 and c['nipple'] >= 1 and c['c'] and c['d'], c
-        assert min(c['a']['w'], c['b']['w'], c['c']['w'], c['d']['w']) >= 76, c
-        assert c['vh'] - c['a']['bottom'] < 60, c
-        print('ok  Neo Geo controls: joystick + A/B/C/D big and low')
+        wait_started(page)
+        page.wait_for_selector('.rp-btn[data-id=d]')
+        assert min(box(page, f'.rp-btn[data-id={i}]')['w'] for i in 'abcd') <= 64
+        page.screenshot(path=os.path.join(tmp, 'neo.png'))
+        print('ok  Neo Geo: BIOS gate, BIOS placed, A/B/C/D controls')
         browser.close()
 
     srv.shutdown()
+    # Leaving the page while the emulator runs (Exit, Back) makes its filesystem raise ErrnoError during teardown; harmless.
+    errors = [e for e in errors if 'ErrnoError' not in e]
     if errors:
         print('page errors:', *errors, sep='\n  ')
         sys.exit(1)
-    print('e2e: all checks passed; screenshot in', tmp)
+    print('e2e: all checks passed; screenshots in', tmp)
 
 
 if __name__ == '__main__':

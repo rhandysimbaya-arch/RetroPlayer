@@ -8,4 +8,12 @@ function detectCore(fileName) {
   return CORES[fileName.slice(dot + 1).toLowerCase()] || null;
 }
 
-if (typeof module !== 'undefined') module.exports = { detectCore };
+// Splits a ROM file name into a tile title and its "(USA)"-style tags.
+function prettyName(fileName) {
+  const base = fileName.replace(/\.[^.]+$/, '');
+  const tags = [...base.matchAll(/\(([^)]*)\)/g)].map((m) => m[1].trim()).filter(Boolean).join(', ');
+  const title = base.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  return { title: title || base, tags: title ? tags : '' };
+}
+
+if (typeof module !== 'undefined') module.exports = { detectCore, prettyName };
