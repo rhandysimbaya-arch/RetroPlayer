@@ -149,7 +149,10 @@ class PspActivity : ComponentActivity() {
             gameFilePath = gamePath
             systemDirectory = system.path
             savesDirectory = saves.path
-            variables = arrayOf(Variable("ppsspp_backend", "opengl")) // this view only supports OpenGL ES
+            variables = arrayOf(
+                Variable("ppsspp_backend", "opengl"), // this view only supports OpenGL ES
+                Variable("ppsspp_cpu_core", "IR JIT"), // the plain JIT crashed right after the first frame; this one is more portable
+            )
         }
         mark("Emulator core starting")
         val view = GLRetroView(this, data)

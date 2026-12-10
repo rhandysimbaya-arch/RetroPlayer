@@ -1,6 +1,8 @@
 package com.rb.retroplayer
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -91,6 +93,23 @@ class MainActivity : ComponentActivity() {
         return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
+    // Android keeps a record of native crashes; its readable strings (signal, library, function names) show where it died.
+    private fun crashDetails(since: Long): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        try {
+            val am = getSystemService(ActivityManager::class.java)
+            val info = am.getHistoricalProcessExitReasons(packageName, 0, 5)
+                .firstOrNull { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && it.timestamp >= since - 10_000 } ?: return ""
+            val bytes = info.traceInputStream?.use { it.readBytes() } ?: ByteArray(0)
+            val strings = Regex("[ -~]{8,}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value.take(110) }
+                .filter { it.contains(".so") || it.contains("::") || it.contains("SIG") || it.contains("abort", true) || it.contains("(") }
+                .distinct().take(14).toList()
+            return "\nAndroid says: ${info.description ?: "native crash"}\n" + strings.joinToString("\n")
+        } catch (e: Exception) {
+            return ""
+        }
+    }
+
     inner class Bridge {
         @JavascriptInterface fun hasFolder(): Boolean = treeUri() != null
         @JavascriptInterface fun scanFolder() = runOnUiThread { treeUri()?.let { scan(it) } ?: pickFolder() }
@@ -99,8 +118,9 @@ class MainActivity : ComponentActivity() {
             val f = File(filesDir, "psp/last.txt")
             if (!f.exists()) return ""
             val text = f.readText()
+            val when_ = f.lastModified()
             f.delete()
-            return if (text.startsWith("Closed normally")) "" else text
+            return if (text.startsWith("Closed normally")) "" else text + crashDetails(when_)
         }
         @JavascriptInterface fun changeFolder() = runOnUiThread { pickFolder() }
         @JavascriptInterface fun playPsp(uri: String, name: String) = runOnUiThread {

@@ -8,7 +8,7 @@ h1 { margin: 0; font-size: 20px; }
 .btn { background: #2f6bff; color: #fff; border: 0; border-radius: 10px; padding: 0 14px; font: inherit; min-height: 42px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
 .btn.alt { background: #2a2f3a; }
 .btn.on { background: #2f6bff; }
-#msg { flex: none; color: #ffb454; font-size: 14px; }
+#msg { flex: none; color: #ffb454; font-size: 14px; white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow-y: auto; }
 #msg:not(:empty) { padding: 2px 0 6px; }
 main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 0 16px; }
 #empty { color: #8d96a8; }
