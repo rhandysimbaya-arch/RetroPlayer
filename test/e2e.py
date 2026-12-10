@@ -64,13 +64,6 @@ def make_nes_rom(path):
 def serve():
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ASSETS)
     handler.log_message = lambda *a, **k: None
-    send_head = http.server.SimpleHTTPRequestHandler.end_headers
-
-    def end_headers(self):  # the same isolation headers the Android app adds (threads need them)
-        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
-        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
-        send_head(self)
-    handler.func.end_headers = end_headers
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f'http://127.0.0.1:{srv.server_port}'
@@ -285,21 +278,21 @@ def main():
         assert box(page, '.rp-btn[data-id=a]') and box(page, '.rp-btn[data-id=b]') and not box(page, '.rp-btn[data-id=l]')
         print('ok  more systems listed; NES core boots with A/B controls')
 
-        # 8c. PSP: an .iso with a PSP_GAME folder is filed under PSP, not PlayStation; older entries are fixed;
-        #     the PSP core is run with threads, which need the isolation headers.
+        # 8c. PSP: the picker cannot add PSP games (the native player needs the file's location),
+        #     and an old entry filed as PlayStation moves to PSP by itself.
         psp = os.path.join(tmp, 'Pocket Fighter PSP.iso')
         make_psp_iso(psp)
         page.goto(base + '/index.html')
         page.set_input_files('#add', psp)
-        page.wait_for_selector('.sys:has-text("PSP (experimental)")')
-        assert not page.query_selector('.sys:has-text("PlayStation")') or 'a.chd' in str(extra), 'psp iso filed as PlayStation'
+        page.wait_for_selector('#msg:text("Scan ROMS folder")')
+        assert not page.query_selector('.sys:has-text("PSP")')
         page.evaluate("""async (bytes) => { await DB.addRom({ name: 'Old Entry.iso', core: 'pcsx_rearmed', blob: new Blob([new Uint8Array(bytes)]) }); }""", list(open(psp, 'rb').read()))
         page.goto(base + '/games.html?core=ppsspp')
-        page.wait_for_selector('.item:has-text("Old Entry")')  # the old entry moved to PSP by itself
-        page.click('.item:has-text("Pocket Fighter") .play')
-        page.wait_for_function('window.EJS_emulator && window.EJS_emulator.config && window.EJS_emulator.config.threads === true', timeout=30000)
-        assert page.evaluate('crossOriginIsolated && typeof SharedArrayBuffer === "function"')
-        print('ok  PSP: iso recognised, old entry fixed, threads and isolation available')
+        page.wait_for_selector('.item:has-text("Old Entry")')
+        page.evaluate("window.Android = { playPsp() {} }")  # pretend to be inside the app
+        page.click('.item:has-text("Old Entry") .play')
+        page.wait_for_selector('#msg:text("Scan ROMS folder")')  # no location yet: asks to add it again by scanning
+        print('ok  PSP: picker refuses, old entry moved to PSP and asks to be re-added')
 
         # 9. Neo Geo: blocked until a BIOS exists; then the BIOS is placed next to the game.
         page.goto(base + '/games.html?core=fbneo')
@@ -325,18 +318,24 @@ def main():
             {'name': 'Fresh Game (Europe).gba', 'size': len(gba_bytes), 'uri': 'content://fake/fresh'},
             {'name': 'Pocket Boy (USA).gb', 'size': 0x8000, 'uri': 'content://fake/dup'},  # already in the library
             {'name': 'Gone.gba', 'size': 5, 'uri': 'content://fake/missing'},  # the phone cannot read it
+            {'name': 'Native Fight (USA).iso', 'size': 24 * 2048, 'uri': 'content://fake/psp'},  # a PSP disc: kept by location
             {'name': 'readme.txt', 'size': 3, 'uri': 'content://fake/txt'},  # not a game
         ]
-        page.route('**/rom?u=*', lambda route: route.fulfill(body=gba_bytes) if 'fresh' in route.request.url else route.fulfill(status=404, body=''))
-        page.add_init_script("window.Android = { hasFolder: () => true, changeFolder() {}, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
+        page.route('**/rom?u=*', lambda route: route.fulfill(body=gba_bytes) if 'fresh' in route.request.url else route.fulfill(body=open(psp, 'rb').read()) if 'psp' in route.request.url else route.fulfill(status=404, body=''))
+        page.add_init_script("window.Android = { hasFolder: () => true, changeFolder() {}, playPsp(uri, name) { window.__psp = [uri, name]; }, scanFolder() { setTimeout(() => window.onRomScan(%s), 50); } };" % json.dumps(json.dumps(listing)))
         page.goto(base + '/index.html')
         page.click('#scan')
-        page.wait_for_selector('#msg:text("Imported 1 new game")')
+        page.wait_for_selector('#msg:text("Imported 2 new game")')
         msg = page.inner_text('#msg')
         assert '1 already in your library' in msg and 'Gone.gba (could not read the file)' in msg and 'readme' not in msg, msg
         page.goto(base + '/games.html?core=mgba')
         page.wait_for_selector('.item:has-text("Fresh Game")')
-        print('ok  scan ROMS folder: imports new, skips duplicates, reports unreadable files')
+        page.goto(base + '/games.html?core=ppsspp')
+        page.click('.item:has-text("Native Fight") .play')
+        assert page.evaluate('window.__psp') == ['content://fake/psp', 'Native Fight (USA).iso'], page.evaluate('window.__psp')
+        # the old PSP entry without a location is replaced by the scanned one, not left as a duplicate
+        assert page.eval_on_selector_all('.item .title', 'els => els.length') == 2
+        print('ok  scan ROMS folder: imports new, keeps PSP discs by location and hands them to the native player')
         browser.close()
 
     srv.shutdown()

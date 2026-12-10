@@ -16,6 +16,7 @@ android {
         targetSdk = 34
         versionCode = runNumber
         versionName = "1.0.$runNumber"
+        ndk { abiFilters += "arm64-v8a" } // the PSP core is arm64 only; every current phone is arm64
     }
 
     // shortcut: key and passwords live in the repo (personal sideloaded app), move them to CI secrets if the repo goes public or the app goes on the Play Store.
@@ -42,9 +43,14 @@ android {
 
     // The emulator cores are already compressed; storing them as-is avoids a second pass.
     androidResources { noCompress += "data" }
+
+    // The PSP core is loaded by file path, so it must be unpacked on install instead of read from inside the APK.
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.activity:activity-ktx:1.9.0")
+    implementation("com.github.swordfish90:libretrodroid:0.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

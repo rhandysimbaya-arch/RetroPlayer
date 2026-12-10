@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>PSP controls</title>
+<link rel="stylesheet" href="app/controls.css">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #exit { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 600; min-width: 64px; min-height: 36px; border: 2px solid rgba(255, 255, 255, .6); border-radius: 18px; background: rgba(20, 22, 28, .5); color: #fff; font: 600 14px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="controls"></div>
+<button id="exit" aria-label="Exit game">✕ Exit</button>
+<script src="app/layouts.js"></script>
+<script src="app/controls.js"></script>
+<script>
+// Draws the user's saved PSP layout over the native game and forwards presses to the app.
+Controls.mount(document.getElementById('controls'), 'psp', Layouts.loadLayout('psp'), { send: (value, on) => Psp.input(value, on) });
+document.getElementById('exit').onclick = () => Psp.exit();
+</script>
+</body>
+</html>

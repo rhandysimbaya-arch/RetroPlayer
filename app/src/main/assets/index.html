@@ -78,7 +78,9 @@ $('add').onchange = async (e) => {
     say('Adding ' + file.name + '…');
     try {
       const blob = await readFile(file);
-      await DB.addRom({ name: file.name, core: await sniffCore(blob, file.name), sniffed: true, blob });
+      const core = await sniffCore(blob, file.name);
+      if (core === 'ppsspp') { failed.push(file.name + ' (PSP games must be added with Scan ROMS folder)'); continue; }
+      await DB.addRom({ name: file.name, core, sniffed: true, blob });
       added++;
     } catch (err) {
       failed.push(file.name + ' (' + err.message + ')');
@@ -115,11 +117,28 @@ window.onRomScan = async (json) => {
   const files = JSON.parse(json);
   const isBios = (f) => f.name.toLowerCase() === 'neogeo.zip';
   const games = files.filter((f) => detectCore(f.name) && !isBios(f));
-  const have = new Set((await DB.listRoms()).map((r) => r.name + '|' + r.blob.size));
+  const have = new Map((await DB.listRoms()).map((r) => [r.name + '|' + (r.size ?? r.blob.size), r]));
+  const url = (f) => '/rom?u=' + encodeURIComponent(f.uri);
   const get = async (f) => {
-    const r = await fetch('/rom?u=' + encodeURIComponent(f.uri));
+    const r = await fetch(url(f));
     if (!r.ok) throw new Error('could not read the file');
     return r.blob();
+  };
+  // First megabyte only: enough to tell a PSP disc from a PlayStation one without reading the whole file.
+  const head = async (f) => {
+    const r = await fetch(url(f));
+    if (!r.ok) throw new Error('could not read the file');
+    const reader = r.body.getReader();
+    const parts = [];
+    let n = 0;
+    while (n < 1 << 20) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      n += value.length;
+    }
+    reader.cancel();
+    return new Blob(parts);
   };
   const bios = files.find(isBios);
   if (bios && !(await DB.getBios())) { try { await DB.setBios(await get(bios)); } catch (e) {} }
@@ -127,12 +146,19 @@ window.onRomScan = async (json) => {
   const failed = [];
   for (const [i, f] of games.entries()) {
     const key = f.name + '|' + f.size;
-    if (have.has(key)) { dup++; continue; }
+    const old = have.get(key);
+    if (old && !(old.core === 'ppsspp' && !old.uri)) { dup++; continue; } // an old PSP entry without a location gets replaced
     say('Importing ' + (i + 1) + '/' + games.length + ': ' + f.name + '…');
     try {
-      const blob = await get(f);
-      await DB.addRom({ name: f.name, core: await sniffCore(blob, f.name), sniffed: true, blob });
-      have.add(key);
+      const maybePsp = /\.(iso|pbp|cso)$/i.test(f.name);
+      const core = maybePsp ? await sniffCore(await head(f), f.name) : detectCore(f.name);
+      if (old) await DB.delRom(old.id);
+      // PSP games stay where they are: the native player opens the file by its location.
+      const rom = core === 'ppsspp'
+        ? { name: f.name, core, sniffed: true, uri: f.uri, size: f.size, blob: new Blob([]) }
+        : { name: f.name, core, sniffed: true, blob: await get(f) };
+      await DB.addRom(rom);
+      have.set(key, rom);
       added++;
     } catch (e) {
       failed.push(f.name + ' (' + e.message + ')');

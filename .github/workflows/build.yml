@@ -21,6 +21,15 @@ jobs:
           node test/detect.test.js
           node test/layouts.test.js
 
+      # The PSP emulator core (PPSSPP, GPL) comes from the official libretro build server; the build fails loudly if it is missing.
+      - name: Fetch the PSP core
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          curl -fL --retry 3 -o /tmp/ppsspp.zip https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/ppsspp_libretro_android.so.zip
+          unzip -p /tmp/ppsspp.zip ppsspp_libretro_android.so > app/src/main/jniLibs/arm64-v8a/libppsspp_libretro_android.so
+          test -s app/src/main/jniLibs/arm64-v8a/libppsspp_libretro_android.so
+          ls -la app/src/main/jniLibs/arm64-v8a
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7

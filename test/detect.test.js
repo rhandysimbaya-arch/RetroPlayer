@@ -38,7 +38,7 @@ const dir = path.join(__dirname, '../app/src/main/assets/emu/cores');
 for (const core of new Set(Object.values(more).concat(['gambatte', 'mgba', 'fbneo']))) {
   for (const suffix of ['-wasm.data', '-legacy-wasm.data']) assert.ok(fs.existsSync(path.join(dir, core + suffix)), core + suffix + ' missing');
 }
-for (const f of ['ppsspp-thread-wasm.data', 'ppsspp-assets.zip']) assert.ok(fs.existsSync(path.join(dir, f)), f + ' missing'); // PSP runs threaded
+assert.ok(fs.existsSync(path.join(dir, 'ppsspp-assets.zip')), 'ppsspp-assets.zip missing'); // the native PSP player unpacks it
 console.log('more systems: passed');
 
 // PlayStation and PSP discs share .iso and .pbp, so the file is looked at.

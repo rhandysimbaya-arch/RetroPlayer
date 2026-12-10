@@ -37,7 +37,7 @@
   window.EJS_gameUrl = URL.createObjectURL(rom.blob);
   window.EJS_gameName = rom.name; // keeps the file extension; FBNeo needs the set name (e.g. mslug.zip)
   window.EJS_startOnLoaded = true;
-  window.EJS_threads = rom.core === 'ppsspp'; // only PSP needs threads; they need the isolation headers MainActivity adds
+  window.EJS_threads = false; // threaded cores need cross-origin isolation, which a WebView does not provide
   window.EJS_defaultOptions = {
     'virtual-gamepad': 'disabled', // our own controls (app/controls.js) replace EmulatorJS's
     'save-state-location': 'browser', // the default downloads a file instead of keeping the save

@@ -79,6 +79,11 @@ async function item(rom) {
   sub.textContent = rom.core === 'fbneo' ? rom.name : tags;
   play.append(name, sub);
   play.onclick = async () => {
+    if (rom.core === 'ppsspp') { // PSP runs in the native player, which opens the file from where it lives
+      if (!window.Android) return say('PSP games only play inside the Android app.');
+      if (!rom.uri) return say('Remove this game, then add it again with Scan ROMS folder on the home page.');
+      return Android.playPsp(rom.uri, rom.name);
+    }
     if (rom.core === 'fbneo' && !(await DB.getBios())) return say('Add the Neo Geo BIOS (neogeo.zip) on the home page first.');
     location.href = 'player.html?id=' + rom.id;
   };
