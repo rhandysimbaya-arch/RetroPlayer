@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { detectCore, prettyName } = require('../app/src/main/assets/app/detect.js');
+const { detectCore, prettyName, sniffCore } = require('../app/src/main/assets/app/detect.js');
 
 const cases = [
   ['Pokemon Red.gb', 'gambatte'],
@@ -38,4 +38,29 @@ const dir = path.join(__dirname, '../app/src/main/assets/emu/cores');
 for (const core of new Set(Object.values(more).concat(['gambatte', 'mgba', 'fbneo']))) {
   for (const suffix of ['-wasm.data', '-legacy-wasm.data']) assert.ok(fs.existsSync(path.join(dir, core + suffix)), core + suffix + ' missing');
 }
+for (const f of ['ppsspp-thread-wasm.data', 'ppsspp-assets.zip']) assert.ok(fs.existsSync(path.join(dir, f)), f + ' missing'); // PSP runs threaded
 console.log('more systems: passed');
+
+// PlayStation and PSP discs share .iso and .pbp, so the file is looked at.
+const iso = (rootNames) => { // minimal ISO9660: volume descriptor at sector 16, root directory at sector 20
+  const b = Buffer.alloc(24 * 2048);
+  b[16 * 2048] = 1; b.write('CD001', 16 * 2048 + 1, 'latin1');
+  b.writeUInt32LE(20, 16 * 2048 + 156 + 2); b.writeUInt32LE(2048, 16 * 2048 + 156 + 10);
+  b.write(rootNames, 20 * 2048, 'latin1');
+  return new Blob([b]);
+};
+const pbp = (marker) => { // header with the data-section offset at 0x24
+  const b = Buffer.alloc(0x200);
+  b.write('\0PBP', 0, 'latin1'); b.writeUInt32LE(0x100, 0x24); b.write(marker, 0x100, 'latin1');
+  return new Blob([b]);
+};
+(async () => {
+  assert.strictEqual(await sniffCore(iso('SYSTEM.CNF;1 TEKKEN3.EXE'), 'a.iso'), 'pcsx_rearmed');
+  assert.strictEqual(await sniffCore(iso('PSP_GAME'), 'a.iso'), 'ppsspp');
+  assert.strictEqual(await sniffCore(new Blob([Buffer.alloc(5000)]), 'junk.iso'), 'pcsx_rearmed'); // not an ISO: default
+  assert.strictEqual(await sniffCore(pbp('PSISOIMG0000'), 'a.pbp'), 'pcsx_rearmed');
+  assert.strictEqual(await sniffCore(pbp('NPUMDIMG'), 'a.pbp'), 'ppsspp');
+  assert.strictEqual(await sniffCore(new Blob([Buffer.alloc(10)]), 'a.chd'), 'pcsx_rearmed'); // other types pass through detectCore
+  assert.strictEqual(await sniffCore(new Blob([Buffer.alloc(10)]), 'a.cso'), 'ppsspp');
+  console.log('sniffCore: passed');
+})();

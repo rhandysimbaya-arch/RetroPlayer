@@ -38,6 +38,7 @@ const $ = (id) => document.getElementById(id);
 const say = (t) => { $('msg').textContent = t; };
 
 async function render() {
+  await DB.fixDiscCores();
   const roms = await DB.listRoms();
   const box = $('systems');
   box.replaceChildren();
@@ -73,11 +74,11 @@ $('add').onchange = async (e) => {
   const failed = [];
   let added = 0;
   for (const file of files) {
-    const core = detectCore(file.name);
-    if (!core) { failed.push(file.name + ' (unsupported file type)'); continue; }
+    if (!detectCore(file.name)) { failed.push(file.name + ' (unsupported file type)'); continue; }
     say('Adding ' + file.name + '…');
     try {
-      await DB.addRom({ name: file.name, core, blob: await readFile(file) });
+      const blob = await readFile(file);
+      await DB.addRom({ name: file.name, core: await sniffCore(blob, file.name), sniffed: true, blob });
       added++;
     } catch (err) {
       failed.push(file.name + ' (' + err.message + ')');
@@ -129,7 +130,8 @@ window.onRomScan = async (json) => {
     if (have.has(key)) { dup++; continue; }
     say('Importing ' + (i + 1) + '/' + games.length + ': ' + f.name + '…');
     try {
-      await DB.addRom({ name: f.name, core: detectCore(f.name), blob: await get(f) });
+      const blob = await get(f);
+      await DB.addRom({ name: f.name, core: await sniffCore(blob, f.name), sniffed: true, blob });
       have.add(key);
       added++;
     } catch (e) {

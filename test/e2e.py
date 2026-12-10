@@ -40,6 +40,17 @@ def make_gba_rom(path):
     open(path, 'wb').write(rom)
 
 
+def make_psp_iso(path):
+    # Minimal ISO9660: volume descriptor at sector 16, root directory (with a PSP_GAME folder) at sector 20.
+    b = bytearray(24 * 2048)
+    b[16 * 2048] = 1
+    b[16 * 2048 + 1:16 * 2048 + 6] = b'CD001'
+    b[16 * 2048 + 158:16 * 2048 + 162] = (20).to_bytes(4, 'little')
+    b[16 * 2048 + 166:16 * 2048 + 170] = (2048).to_bytes(4, 'little')
+    b[20 * 2048:20 * 2048 + 8] = b'PSP_GAME'
+    open(path, 'wb').write(b)
+
+
 def make_nes_rom(path):
     rom = bytearray(16 + 0x4000)
     rom[0:4] = b'NES\x1a'
@@ -53,6 +64,13 @@ def make_nes_rom(path):
 def serve():
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=ASSETS)
     handler.log_message = lambda *a, **k: None
+    send_head = http.server.SimpleHTTPRequestHandler.end_headers
+
+    def end_headers(self):  # the same isolation headers the Android app adds (threads need them)
+        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        send_head(self)
+    handler.func.end_headers = end_headers
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f'http://127.0.0.1:{srv.server_port}'
@@ -266,6 +284,22 @@ def main():
         wait_started(page)
         assert box(page, '.rp-btn[data-id=a]') and box(page, '.rp-btn[data-id=b]') and not box(page, '.rp-btn[data-id=l]')
         print('ok  more systems listed; NES core boots with A/B controls')
+
+        # 8c. PSP: an .iso with a PSP_GAME folder is filed under PSP, not PlayStation; older entries are fixed;
+        #     the PSP core is run with threads, which need the isolation headers.
+        psp = os.path.join(tmp, 'Pocket Fighter PSP.iso')
+        make_psp_iso(psp)
+        page.goto(base + '/index.html')
+        page.set_input_files('#add', psp)
+        page.wait_for_selector('.sys:has-text("PSP (experimental)")')
+        assert not page.query_selector('.sys:has-text("PlayStation")') or 'a.chd' in str(extra), 'psp iso filed as PlayStation'
+        page.evaluate("""async (bytes) => { await DB.addRom({ name: 'Old Entry.iso', core: 'pcsx_rearmed', blob: new Blob([new Uint8Array(bytes)]) }); }""", list(open(psp, 'rb').read()))
+        page.goto(base + '/games.html?core=ppsspp')
+        page.wait_for_selector('.item:has-text("Old Entry")')  # the old entry moved to PSP by itself
+        page.click('.item:has-text("Pocket Fighter") .play')
+        page.wait_for_function('window.EJS_emulator && window.EJS_emulator.config && window.EJS_emulator.config.threads === true', timeout=30000)
+        assert page.evaluate('crossOriginIsolated && typeof SharedArrayBuffer === "function"')
+        print('ok  PSP: iso recognised, old entry fixed, threads and isolation available')
 
         # 9. Neo Geo: blocked until a BIOS exists; then the BIOS is placed next to the game.
         page.goto(base + '/games.html?core=fbneo')

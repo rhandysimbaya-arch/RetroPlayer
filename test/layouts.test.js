@@ -7,14 +7,14 @@ const memoryStorage = () => {
 };
 
 // Cores map to systems; unknown cores are not playable.
-assert.deepStrictEqual(['gambatte', 'mgba', 'fbneo', 'snes9x', 'fceumm', 'genesis_plus_gx', 'pcsx_rearmed'].map(L.systemOf),
-  ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx']);
+assert.deepStrictEqual(['gambatte', 'mgba', 'fbneo', 'snes9x', 'fceumm', 'genesis_plus_gx', 'pcsx_rearmed', 'ppsspp'].map(L.systemOf),
+  ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx', 'psp']);
 assert.strictEqual(L.systemOf('nope'), null);
 
 const idsOf = (system) => L.controlDefs(system).map((c) => c.id);
 const valueOf = (system, id) => L.controlDefs(system).find((c) => c.id === id).value;
 
-for (const system of ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx']) {
+for (const system of ['gb', 'gba', 'neogeo', 'snes', 'nes', 'genesis', 'psx', 'psp']) {
   const layout = L.defaultLayout(system);
   assert.strictEqual(layout.stickKind, 'joystick', system);
   const ids = idsOf(system);
@@ -71,3 +71,5 @@ for (const system of ['snes', 'psx']) { // four face buttons must not overlap at
   for (const a of faces) for (const b of faces) if (a !== b) assert.ok(Math.hypot((a.x - b.x) * 860, (a.y - b.y) * 396) >= (a.size + b.size) / 2, system + ' buttons overlap');
 }
 console.log('layouts: more systems passed');
+assert.deepStrictEqual(['cross', 'circle', 'square', 'triangle', 'l', 'r'].map((id) => valueOf('psp', id)), [0, 8, 1, 9, 10, 11]);
+console.log('layouts: psp passed');

@@ -30,6 +30,15 @@ const DB = (() => {
     delRom: async (id) => { await run('roms', 'readwrite', (s) => s.delete(id)); await run('covers', 'readwrite', (s) => s.delete(id)); },
     setCover: (id, blob) => run('covers', 'readwrite', (s) => s.put(blob, id)),
     getCover: (id) => run('covers', 'readonly', (s) => s.get(id)),
+    // Games added before PSP support may be filed as PlayStation; look inside .iso/.pbp once and fix them.
+    // shortcut: rewrites the whole record (ROM included) once per such game, upgrade if that is too slow for very large discs.
+    fixDiscCores: async () => {
+      for (const r of await run('roms', 'readonly', (s) => s.getAll())) {
+        if (r.core !== 'pcsx_rearmed' || r.sniffed || !/\.(iso|pbp)$/i.test(r.name)) continue;
+        const core = await sniffCore(r.blob, r.name);
+        await run('roms', 'readwrite', (s) => s.put({ ...r, core, sniffed: true }));
+      }
+    },
     setBios: (blob) => run('bios', 'readwrite', (s) => s.put(blob, 'neogeo')),
     getBios: () => run('bios', 'readonly', (s) => s.get('neogeo')),
   };

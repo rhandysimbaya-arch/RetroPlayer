@@ -96,6 +96,7 @@ async function item(rom) {
 }
 
 async function render() {
+  await DB.fixDiscCores();
   $('title').textContent = system.name;
   $('vList').classList.toggle('on', view === 'list');
   $('vTiles').classList.toggle('on', view === 'tiles');

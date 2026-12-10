@@ -7,5 +7,6 @@ const SYSTEMS = [
   { core: 'fceumm', name: 'Nintendo (NES)', mark: 'NES', tab: 'NES', a: '#c0392b', b: '#3b1410' },
   { core: 'genesis_plus_gx', name: 'Sega Genesis / Master System', mark: 'SEGA', tab: 'Genesis', a: '#2d7dd2', b: '#0d2748' },
   { core: 'pcsx_rearmed', name: 'PlayStation', mark: 'PS1', tab: 'PS1', a: '#4a5568', b: '#14171d' },
+  { core: 'ppsspp', name: 'PSP (experimental)', mark: 'PSP', tab: 'PSP', a: '#1f9d8b', b: '#0a2f2a' },
   { core: 'fbneo', name: 'Neo Geo', mark: 'NEO GEO', tab: 'Neo Geo', a: '#d9473d', b: '#3a1212' },
 ];

@@ -23,4 +23,4 @@ No games or BIOS files are included. Use files you own. Neo Geo game sets must m
 - `emu/src/emulator.js` has one small patch (marked `RetroPlayer patch`) so a BIOS picked in the app is written as `neogeo.zip`.
 - Updates install over the old version only if the signing key stays the same: keep `app/release.keystore`.
 
-PlayStation games (for example Tekken 1 to 3) must be one disc file: .chd, .pbp or .iso. Convert .bin/.cue pairs to .chd first. PS2, PSP and newer consoles are not supported.
+PlayStation games (for example Tekken 1 to 3) must be one disc file: .chd, .pbp or .iso. Convert .bin/.cue pairs to .chd first. PSP games (.iso, .cso, .pbp) are experimental: the app tells PSP and PlayStation files apart by looking inside them. PS2 and newer consoles are not supported.

@@ -123,7 +123,13 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     if (request.url.host == HOST && request.url.path == "/rom") romResponse(request.url.getQueryParameter("u"))
-                    else assets.shouldInterceptRequest(request.url)
+                    else assets.shouldInterceptRequest(request.url)?.apply {
+                        // These two headers enable threads (SharedArrayBuffer), which the PSP core needs.
+                        responseHeaders = (responseHeaders ?: emptyMap()) + mapOf(
+                            "Cross-Origin-Opener-Policy" to "same-origin",
+                            "Cross-Origin-Embedder-Policy" to "require-corp",
+                        )
+                    }
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.url.host != HOST // never leave the app's own pages
