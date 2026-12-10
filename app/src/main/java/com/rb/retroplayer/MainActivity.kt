@@ -101,9 +101,11 @@ class MainActivity : ComponentActivity() {
             val info = am.getHistoricalProcessExitReasons(packageName, 0, 5)
                 .firstOrNull { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && it.timestamp >= since - 10_000 } ?: return ""
             val bytes = info.traceInputStream?.use { it.readBytes() } ?: ByteArray(0)
-            val strings = Regex("[ -~]{8,}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value.take(110) }
-                .filter { it.contains(".so") || it.contains("::") || it.contains("SIG") || it.contains("abort", true) || it.contains("(") }
-                .distinct().take(14).toList()
+            // idle threads fill the trace; keep only the signal and our own native code
+            val strings = Regex("[ -~]{6,}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value.take(120) }
+                .filter { Regex("SIG|signal|abort|Abort|assert|fault|FATAL|ppsspp|libretro|retrodroid|GLES|EGL|vulkan|libc\\+\\+|Cause", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                .filter { !it.contains("libc.so") }
+                .distinct().take(20).toList()
             return "\nAndroid says: ${info.description ?: "native crash"}\n" + strings.joinToString("\n")
         } catch (e: Exception) {
             return ""
