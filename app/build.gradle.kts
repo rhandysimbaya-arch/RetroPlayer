@@ -51,6 +51,6 @@ android {
 dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.activity:activity-ktx:1.9.0")
-    implementation("com.github.swordfish90:libretrodroid:0.13.0")
+    implementation("com.github.Swordfish90:libretrodroid:0.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
