@@ -7,11 +7,23 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #game { width: 100vw; height: 100vh; }
+
+  /* Touch controls for landscape: containers sit low, face buttons are big, and a press shows instantly
+     (EmulatorJS animates every press over 0.2s, which feels laggy). Button offsets are set in app/layouts.js. */
+  /* bottom is measured from EmulatorJS's control box, which sits 50px above the screen bottom, so -38px = 12px from the edge. */
+  #game .ejs_virtualGamepad_left  { bottom: -38px; left: 24px; width: 190px; height: 190px; }
+  #game .ejs_virtualGamepad_right { bottom: -38px; right: 24px; width: 214px; height: 190px; }
+  #game .ejs_virtualGamepad_button { transition: none; touch-action: none; }
+  #game .cs_gb.b_a, #game .cs_gb.b_b, #game .cs_gba.b_a, #game .cs_gba.b_b { width: 92px; height: 92px; line-height: 92px; }
+  #game .cs_arcade.b_a, #game .cs_arcade.b_b, #game .cs_arcade.b_c, #game .cs_arcade.b_d { width: 78px; height: 78px; line-height: 78px; }
+  /* A touch that lands just outside the circle still counts, so thumbs miss less. */
+  #game .b_a::after, #game .b_b::after, #game .b_c::after, #game .b_d::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
 </style>
 </head>
 <body>
 <div id="game"></div>
 <script src="app/db.js"></script>
+<script src="app/layouts.js"></script>
 <script>
 (async () => {
   const rom = await DB.getRom(Number(new URLSearchParams(location.search).get('id')));
@@ -22,6 +34,7 @@
   window.EJS_core = rom.core;
   window.EJS_gameUrl = URL.createObjectURL(rom.blob);
   window.EJS_gameName = rom.name; // keeps the file extension; FBNeo needs the set name (e.g. mslug.zip)
+  window.EJS_VirtualGamepadSettings = layoutFor(rom.core);
   window.EJS_startOnLoaded = true;
   window.EJS_threads = false; // threaded cores need cross-origin isolation, which a WebView does not provide
 

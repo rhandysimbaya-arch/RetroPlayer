@@ -16,8 +16,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: ROM detection test
-        run: node test/detect.test.js
+      - name: ROM detection and controls layout tests
+        run: |
+          node test/detect.test.js
+          node test/layouts.test.js
 
       - uses: gradle/actions/setup-gradle@v4
         with:
